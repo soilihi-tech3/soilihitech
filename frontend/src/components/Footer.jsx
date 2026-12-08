@@ -309,16 +309,25 @@ export default function Footer() {
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               {/* MVola */}
-              <div style={{ background: "#fff", padding: "3px 8px", borderRadius: 6, display: "flex", alignItems: "center", boxShadow: "0 1px 3px rgba(0,0,0,0.1)" }}>
-                <MvolaLogo height={20} />
+              <div style={{ background: "#fff", padding: "4px 10px", borderRadius: 8, height: 34, display: "flex", alignItems: "center", boxShadow: "0 1px 4px rgba(0,0,0,0.12)" }}>
+                <MvolaLogo height={24} />
               </div>
 
-              {/* Wave & Orange Money */}
-              <div style={{ background: "#fff", padding: "3px 8px", borderRadius: 6, display: "flex", alignItems: "center", boxShadow: "0 1px 3px rgba(0,0,0,0.1)" }}>
+              {/* Wave */}
+              <div style={{ background: "#fff", padding: "4px 10px", borderRadius: 8, height: 34, display: "flex", alignItems: "center", boxShadow: "0 1px 4px rgba(0,0,0,0.12)" }}>
                 <img
-                  src="https://senego.com/wp-content/uploads/2026/08/wave-orange-money.png"
-                  alt="Wave & Orange Money"
-                  style={{ height: 22, width: "auto", objectFit: "contain", display: "block" }}
+                  src="https://c76c7bbc41.mjedge.net/wp-content/uploads/tc/2021/09/wave-senegal-mobile-money.png"
+                  alt="Wave"
+                  style={{ height: 26, width: "auto", objectFit: "contain", display: "block" }}
+                />
+              </div>
+
+              {/* Orange Money */}
+              <div style={{ background: "#fff", padding: "4px 10px", borderRadius: 8, height: 34, display: "flex", alignItems: "center", boxShadow: "0 1px 4px rgba(0,0,0,0.12)" }}>
+                <img
+                  src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQkrAicxIR9LLsgx5rRy73wVReJI2YM3jWG49Kb-m3SyQ&s=10"
+                  alt="Orange Money"
+                  style={{ height: 26, width: "auto", objectFit: "contain", display: "block" }}
                 />
               </div>
 
