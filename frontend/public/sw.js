@@ -1,7 +1,5 @@
-const CACHE_NAME = "soilihitech-v4";
+const CACHE_NAME = "soilihitech-v5";
 const PRECACHE_URLS = [
-  "/",
-  "/index.html",
   "/manifest.json"
 ];
 
