@@ -169,10 +169,8 @@ export default function Header({ setCartOpen: setCartOpenProp }) {
       }
     }
     document.addEventListener("mousedown", handleClick);
-    document.addEventListener("touchstart", handleClick, { passive: true });
     return () => {
       document.removeEventListener("mousedown", handleClick);
-      document.removeEventListener("touchstart", handleClick);
     };
   }, []);
 
@@ -644,32 +642,32 @@ export default function Header({ setCartOpen: setCartOpenProp }) {
         {/* ROW 1.5: MOBILE SEARCH BAR (VISIBLE ONLY ON MOBILE/TABLET) */}
         <div className="bs-mobile-search-bar" ref={mobileSearchRef}>
           <div style={{ maxWidth: 1440, margin: "0 auto", padding: "0 16px 12px 16px", position: "relative" }}>
-            {/* Overlay background when search is focused */}
+            {/* Overlay background when mobile search dropdown is open */}
             <div style={{
               position: "fixed", inset: 0, background: "rgba(0,0,0,0.35)", backdropFilter: "blur(2px)",
-              opacity: isSearchFocused && query.trim() ? 1 : 0, pointerEvents: isSearchFocused && query.trim() ? "auto" : "none",
+              opacity: showDropdown && query.trim() ? 1 : 0, pointerEvents: showDropdown && query.trim() ? "auto" : "none",
               transition: "opacity 0.25s ease", zIndex: 100
-            }} onClick={() => setIsSearchFocused(false)}></div>
+            }} onClick={() => { setShowDropdown(false); setIsSearchFocused(false); }}></div>
 
             <form onSubmit={onSearch} style={{
               display: "flex", alignItems: "center", background: "#ffffff",
-              border: isSearchFocused ? "2px solid #2563EB" : "1.5px solid var(--line)", 
+              border: (isSearchFocused || (showDropdown && query.trim())) ? "2px solid #2563EB" : "1.5px solid var(--line)", 
               borderRadius: 24, padding: "8px 14px",
-              boxShadow: isSearchFocused ? "0 8px 24px rgba(37,99,235,0.15)" : "0 2px 6px rgba(0,0,0,0.03)",
+              boxShadow: (isSearchFocused || (showDropdown && query.trim())) ? "0 8px 24px rgba(37,99,235,0.15)" : "0 2px 6px rgba(0,0,0,0.03)",
               transition: "all 0.2s ease",
               position: "relative", zIndex: 110
             }}>
-              <Search size={17} color={isSearchFocused ? "#2563EB" : "var(--muted)"} style={{ marginRight: 8, flexShrink: 0, transition: "color 0.2s" }} />
+              <Search size={17} color={(isSearchFocused || (showDropdown && query.trim())) ? "#2563EB" : "var(--muted)"} style={{ marginRight: 8, flexShrink: 0, transition: "color 0.2s" }} />
               <input
                 placeholder="Rechercher un chargeur, coque, power bank..."
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  if (e.target.value.trim()) setShowDropdown(true);
+                }}
                 onFocus={() => { 
                   setIsSearchFocused(true);
                   if (query.trim()) setShowDropdown(true); 
-                }}
-                onBlur={() => {
-                  setTimeout(() => setIsSearchFocused(false), 400);
                 }}
                 autoComplete="off"
                 style={{
@@ -678,7 +676,7 @@ export default function Header({ setCartOpen: setCartOpenProp }) {
                 }}
               />
               {query && (
-                <button type="button" onClick={clearSearch} style={{
+                <button type="button" onClick={() => { clearSearch(); setIsSearchFocused(false); }} style={{
                   background: "var(--line)", border: "none", borderRadius: "50%", width: 22, height: 22,
                   cursor: "pointer", color: "var(--ink)", display: "flex", alignItems: "center", justifyContent: "center",
                   padding: 0, marginLeft: 6
@@ -688,15 +686,36 @@ export default function Header({ setCartOpen: setCartOpenProp }) {
               )}
             </form>
 
-            {/* LIVE SEARCH DROPDOWN MOBILE (EXACTEMENT COMME SUR WEB / DESKTOP) */}
-            {showDropdown && isSearchFocused && query.trim() && (
+            {/* LIVE SEARCH DROPDOWN MOBILE (RESTE OUVERT POUR SCROLLER LIBREMENT) */}
+            {showDropdown && query.trim() && (
               <div style={{
                 position: "absolute", top: "calc(100% + 6px)", left: 16, right: 16,
                 background: "#ffffff", borderRadius: 16, border: "1.5px solid var(--line)",
                 boxShadow: "0 18px 45px rgba(0,0,0,0.2)", zIndex: 3000, overflow: "hidden",
                 animation: "popIn 0.2s ease-out", maxHeight: "68vh", overflowY: "auto",
-                WebkitOverflowScrolling: "touch"
+                WebkitOverflowScrolling: "touch", touchAction: "pan-y"
               }}>
+                {/* Barre d'en-tête fixe avec bouton Fermer explicite */}
+                <div style={{
+                  position: "sticky", top: 0, zIndex: 5, background: "#ffffff",
+                  padding: "10px 14px", borderBottom: "1px solid var(--line)",
+                  display: "flex", justifyContent: "space-between", alignItems: "center"
+                }}>
+                  <span style={{ fontSize: 11, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.8px", color: "var(--muted)" }}>
+                    {results.length > 0 ? `Résultats (${results.length})` : "Recherche"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => { setShowDropdown(false); setIsSearchFocused(false); }}
+                    style={{
+                      background: "#F1F5F9", border: "1px solid #CBD5E1", color: "#334155",
+                      borderRadius: 8, padding: "4px 10px", fontSize: 12, fontWeight: 700,
+                      cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4
+                    }}
+                  >
+                    <X size={13} /> Fermer
+                  </button>
+                </div>
                 {results.length === 0 ? (
                   <div style={{ padding: "16px 14px" }}>
                     <div style={{
@@ -715,8 +734,9 @@ export default function Header({ setCartOpen: setCartOpenProp }) {
                         </div>
                         <button
                           type="button"
-                          onMouseDown={() => {
+                          onClick={() => {
                             setShowDropdown(false);
+                            setIsSearchFocused(false);
                             navigate(smartFallback.suggestedTag.url);
                           }}
                           onTouchStart={() => {
@@ -746,8 +766,7 @@ export default function Header({ setCartOpen: setCartOpenProp }) {
                         return (
                           <div
                             key={p.id}
-                            onMouseDown={() => goToProduct(p.id)}
-                            onTouchStart={() => goToProduct(p.id)}
+                            onClick={() => { setIsSearchFocused(false); goToProduct(p.id); }}
                             style={{
                               display: "flex", alignItems: "center", gap: 10, padding: "8px 10px",
                               borderRadius: 8, background: "var(--paper)", cursor: "pointer",
@@ -782,14 +801,10 @@ export default function Header({ setCartOpen: setCartOpenProp }) {
                         <button
                           key={tag}
                           type="button"
-                          onMouseDown={() => {
+                          onClick={() => {
                             setQuery(tag);
                             setShowDropdown(false);
-                            navigate(`/catalogue?search=${encodeURIComponent(tag)}`);
-                          }}
-                          onTouchStart={() => {
-                            setQuery(tag);
-                            setShowDropdown(false);
+                            setIsSearchFocused(false);
                             navigate(`/catalogue?search=${encodeURIComponent(tag)}`);
                           }}
                           style={{
@@ -812,8 +827,7 @@ export default function Header({ setCartOpen: setCartOpenProp }) {
                       const marqueNom = p.marque?.nom || p.Marque?.nom;
                       return (
                         <div key={p.id}
-                          onMouseDown={() => goToProduct(p.id)}
-                          onTouchStart={() => goToProduct(p.id)}
+                          onClick={() => { setIsSearchFocused(false); goToProduct(p.id); }}
                           style={{
                             display: "flex", alignItems: "center", gap: 10, padding: "10px 14px",
                             cursor: "pointer", borderBottom: "1px solid var(--line)"
@@ -847,8 +861,7 @@ export default function Header({ setCartOpen: setCartOpenProp }) {
                       );
                     })}
                     <div
-                      onMouseDown={() => { setShowDropdown(false); navigate(`/catalogue?search=${encodeURIComponent(query.trim())}`); }}
-                      onTouchStart={() => { setShowDropdown(false); navigate(`/catalogue?search=${encodeURIComponent(query.trim())}`); }}
+                      onClick={() => { setShowDropdown(false); setIsSearchFocused(false); navigate(`/catalogue?search=${encodeURIComponent(query.trim())}`); }}
                       style={{ padding: "12px 14px", textAlign: "center", fontSize: 13, color: "#2563EB", fontWeight: 700, cursor: "pointer", background: "#EFF6FF" }}
                     >
                       Voir tous les résultats pour « {query} » →

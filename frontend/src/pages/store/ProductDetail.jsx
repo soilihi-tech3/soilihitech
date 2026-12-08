@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef, useMemo } from "react";
 import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
-import { ArrowLeft, Tag, Star, ShoppingBag, CheckCircle, Heart, Minus, Plus, Search, AlertTriangle, ChevronLeft, ChevronRight, Smartphone, Check } from "lucide-react";
+import { ArrowLeft, Tag, Star, ShoppingBag, CheckCircle, Heart, Minus, Plus, Search, AlertTriangle, ChevronLeft, ChevronRight, Smartphone, Check, Clock, Trash2, X } from "lucide-react";
 import api, { SLUG } from "../../api";
 import Stars from "../../components/Stars.jsx";
 import ProductCard from "../../components/ProductCard.jsx";
@@ -33,6 +33,73 @@ export default function ProductDetail() {
   const [reviewDraft, setReviewDraft] = useState({ note: 5, commentaire: "" });
   const [erreur, setErreur] = useState("");
   const [added, setAdded] = useState(false);
+
+  // Derniers produits vus (historique localStorage)
+  const RECENT_KEY = "recently_viewed_products";
+  const [recentlyViewed, setRecentlyViewed] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
+      return Array.isArray(saved) ? saved : [];
+    } catch (e) {
+      return [];
+    }
+  });
+  const [showAllRecentModal, setShowAllRecentModal] = useState(false);
+
+  useEffect(() => {
+    if (!product || !product.id) return;
+    try {
+      const currentList = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
+      const safeList = Array.isArray(currentList) ? currentList : [];
+      const snapshot = {
+        id: product.id,
+        nom: product.nom,
+        prix: product.prix,
+        prixPromo: product.prixPromo,
+        prixSenegal: product.prixSenegal,
+        prixPromoSenegal: product.prixPromoSenegal,
+        prixParDevise: product.prixParDevise,
+        prixPromoParDevise: product.prixPromoParDevise,
+        enPromo: product.enPromo,
+        stock: product.stock,
+        imageUrl: product.imageUrl,
+        isNouveau: product.isNouveau,
+        noteEtoiles: product.noteEtoiles,
+        nbAvis: product.nbAvis,
+        avis: product.avis,
+        unite: product.unite,
+        Category: product.Category
+      };
+      const updated = [snapshot, ...safeList.filter(p => Number(p.id) !== Number(product.id))].slice(0, 20);
+      localStorage.setItem(RECENT_KEY, JSON.stringify(updated));
+      setRecentlyViewed(updated);
+    } catch (e) {}
+  }, [product?.id]);
+
+  function clearAllRecentlyViewed() {
+    try {
+      localStorage.removeItem(RECENT_KEY);
+    } catch (e) {}
+    setRecentlyViewed([]);
+    setShowAllRecentModal(false);
+    showToast("Historique des derniers produits vus effacé.", "info");
+  }
+
+  function removeOneRecentlyViewed(prodId) {
+    setRecentlyViewed(prev => {
+      const next = prev.filter(p => Number(p.id) !== Number(prodId));
+      try {
+        localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+      } catch (e) {}
+      if (next.length === 0) setShowAllRecentModal(false);
+      return next;
+    });
+  }
+
+  const otherRecentlyViewed = useMemo(
+    () => recentlyViewed.filter(p => Number(p.id) !== Number(product?.id)),
+    [recentlyViewed, product?.id]
+  );
   const [quantity, setQuantity] = useState(1);
   const [related, setRelated] = useState([]);
   const [isFavorite, setIsFavorite] = useState(false);
@@ -1293,6 +1360,172 @@ export default function ProductDetail() {
                 <ProductCard product={p} />
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* DERNIERS PRODUITS VUS (4 affichés + Voir tout) */}
+      {otherRecentlyViewed.length > 0 && (
+        <div style={{ marginTop: 48, paddingTop: 36, borderTop: "1px solid var(--line)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, flexWrap: "wrap", gap: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <div style={{
+                width: 36, height: 36, borderRadius: 10, background: "#EFF6FF", color: "#2563EB",
+                display: "flex", alignItems: "center", justifyContent: "center"
+              }}>
+                <Clock size={18} />
+              </div>
+              <h2 style={{ fontSize: 22, color: "var(--forest-dark)", margin: 0 }}>
+                Derniers produits vus
+              </h2>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowAllRecentModal(true)}
+              style={{
+                background: "#fff",
+                border: "1.5px solid var(--line)",
+                color: "var(--forest-dark)",
+                borderRadius: 10,
+                padding: "8px 16px",
+                fontSize: 13,
+                fontWeight: 700,
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                boxShadow: "0 2px 6px rgba(0,0,0,0.04)"
+              }}
+            >
+              Voir tout ({otherRecentlyViewed.length})
+              <ChevronRight size={15} />
+            </button>
+          </div>
+
+          <div style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))",
+            gap: 16
+          }}>
+            {otherRecentlyViewed.slice(0, 4).map(p => (
+              <div key={p.id}>
+                <ProductCard product={p} />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL VOIR TOUT : DERNIERS PRODUITS VUS + SUPPRIMER TOUT */}
+      {showAllRecentModal && (
+        <div
+          onClick={() => setShowAllRecentModal(false)}
+          style={{
+            position: "fixed", inset: 0, zIndex: 9999,
+            background: "rgba(15, 23, 42, 0.65)", backdropFilter: "blur(6px)",
+            display: "flex", alignItems: "center", justifyContent: "center",
+            padding: 16
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: "var(--bg, #F8FAFC)",
+              borderRadius: 20,
+              width: "100%",
+              maxWidth: 960,
+              maxHeight: "86vh",
+              display: "flex",
+              flexDirection: "column",
+              overflow: "hidden",
+              boxShadow: "0 24px 60px rgba(0,0,0,0.28)"
+            }}
+          >
+            <div style={{
+              padding: "16px 20px",
+              background: "var(--card, #fff)",
+              borderBottom: "1px solid var(--line)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 10
+            }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <Clock size={20} color="#2563EB" />
+                <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: "var(--forest-dark)" }}>
+                  Derniers produits vus ({otherRecentlyViewed.length})
+                </h3>
+              </div>
+
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <button
+                  type="button"
+                  onClick={clearAllRecentlyViewed}
+                  style={{
+                    background: "#FEF2F2",
+                    border: "1px solid #FECACA",
+                    color: "#DC2626",
+                    borderRadius: 10,
+                    padding: "7px 14px",
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6
+                  }}
+                >
+                  <Trash2 size={14} /> Tout supprimer
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAllRecentModal(false)}
+                  aria-label="Fermer"
+                  style={{
+                    width: 34, height: 34, borderRadius: "50%",
+                    border: "1px solid var(--line)", background: "#fff",
+                    color: "var(--ink)", cursor: "pointer",
+                    display: "flex", alignItems: "center", justifyContent: "center"
+                  }}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <div style={{ padding: 20, overflowY: "auto", flex: 1 }}>
+              <div style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))",
+                gap: 16
+              }}>
+                {otherRecentlyViewed.map(p => (
+                  <div key={p.id} style={{ position: "relative" }} onClick={() => setShowAllRecentModal(false)}>
+                    <button
+                      type="button"
+                      title="Retirer de l'historique"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        removeOneRecentlyViewed(p.id);
+                      }}
+                      style={{
+                        position: "absolute", top: 8, left: 8, zIndex: 10,
+                        width: 26, height: 26, borderRadius: "50%",
+                        background: "rgba(15, 23, 42, 0.72)", color: "#fff",
+                        border: "none", cursor: "pointer",
+                        display: "flex", alignItems: "center", justifyContent: "center"
+                      }}
+                    >
+                      <X size={13} />
+                    </button>
+                    <ProductCard product={p} />
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       )}

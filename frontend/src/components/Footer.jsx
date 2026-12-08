@@ -313,18 +313,21 @@ export default function Footer() {
                 <MvolaLogo height={20} />
               </div>
 
-              {/* WERO */}
-              <div style={{ background: "#fff", padding: "3px 6px", borderRadius: 6, display: "flex", alignItems: "center", boxShadow: "0 1px 3px rgba(0,0,0,0.1)" }}>
-                <WeroLogo height={20} />
+              {/* Wave & Orange Money */}
+              <div style={{ background: "#fff", padding: "3px 8px", borderRadius: 6, display: "flex", alignItems: "center", boxShadow: "0 1px 3px rgba(0,0,0,0.1)" }}>
+                <img
+                  src="https://senego.com/wp-content/uploads/2026/08/wave-orange-money.png"
+                  alt="Wave & Orange Money"
+                  style={{ height: 22, width: "auto", objectFit: "contain", display: "block" }}
+                />
               </div>
 
-              {/* Cartes / Paypal / Virement */}
+              {/* Visa / Cartes bancaires (désactivé temporairement — à réactiver plus tard)
               <div style={{ background: "#fff", padding: "3px 6px", borderRadius: 6, display: "flex", alignItems: "center", gap: 6, boxShadow: "0 1px 3px rgba(0,0,0,0.1)" }}>
                 <VisaLogo height={16} />
                 <MastercardLogo height={16} />
-                <VirementLogo height={16} />
-                <PaypalLogo height={16} />
               </div>
+              */}
             </div>
           </div>
         </div>
