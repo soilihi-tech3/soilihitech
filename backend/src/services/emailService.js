@@ -196,6 +196,8 @@ async function envoyerConfirmationCommande(email, commande, boutiqueNom = "EasyM
     const rawId = plainOrder.id || plainOrder.orderId || 0;
     const cmdId = "COM-B" + String(rawId).padStart(3, "0");
 
+    const currencyCode = plainOrder.devise || "KMF";
+
     const itemsListHtml = (plainOrder.items || []).map(it => {
       const nomProd = it.product?.nom || it.nomProduit || 'Produit';
       const qty = Number(it.quantite || 1);
@@ -205,7 +207,7 @@ async function envoyerConfirmationCommande(email, commande, boutiqueNom = "EasyM
         <tr>
           <td style="padding: 10px 0; border-bottom: 1px solid #EDF2F7; font-weight: 600;">${nomProd}</td>
           <td style="padding: 10px 0; border-bottom: 1px solid #EDF2F7; text-align: center;">x${qty}</td>
-          <td style="padding: 10px 0; border-bottom: 1px solid #EDF2F7; text-align: right; font-weight: 700;">${itemTotal.toLocaleString('fr-FR')} €</td>
+          <td style="padding: 10px 0; border-bottom: 1px solid #EDF2F7; text-align: right; font-weight: 700;">${itemTotal.toLocaleString('fr-FR')} ${currencyCode}</td>
         </tr>
       `;
     }).join("");
@@ -237,7 +239,7 @@ async function envoyerConfirmationCommande(email, commande, boutiqueNom = "EasyM
             <div style="font-size: 14px; color: #475569; margin-bottom: 6px;">N° de Commande : <strong style="color: #0F172A;">#${cmdId}</strong></div>
             <div style="font-size: 14px; color: #475569; margin-bottom: 6px;">N° Destinataire : <strong style="color: #0F172A;">${phone}</strong></div>
             ${kmf ? `<div style="font-size: 14px; color: #475569; margin-bottom: 6px;">Valeur du crédit : <strong style="color: #0284C7;">${kmf}</strong></div>` : ''}
-            <div style="font-size: 14px; color: #475569;">Total Réglé : <strong style="color: #0F172A;">${totalFormatted} €</strong></div>
+            <div style="font-size: 14px; color: #475569;">Total Réglé : <strong style="color: #0F172A;">${totalFormatted} ${currencyCode}</strong></div>
           </div>
           <div style="text-align: center; margin-top: 24px;">
             <a href="${suiviUrl}" style="background: #0284C7; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 30px; font-weight: bold; font-size: 14px; display: inline-block;">Voir mon reçu sur le site</a>
@@ -263,7 +265,7 @@ async function envoyerConfirmationCommande(email, commande, boutiqueNom = "EasyM
       commandeId: cmdId,
       boutiqueNom: boutiqueNom || "EasyMarket",
       itemsHtml: itemsListHtml,
-      total: totalFormatted,
+      total: `${totalFormatted} ${currencyCode}`,
       modeLivraison: modeLiv,
       moyenPaiement,
       suiviUrl

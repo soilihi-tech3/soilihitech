@@ -512,18 +512,19 @@ router.post("/:slug/orders", loadBoutique, authenticate, requireRole("client"), 
     // Notifications automatiques (seulement si la commande n'est pas en attente de paiement en ligne)
     if (statutInit !== "en_attente_paiement") {
       const cmdNum = "COM-B" + String(order.id).padStart(3, "0");
-      const totalFormateeur = Number(sousTotal + fraisLivraison).toFixed(2);
+      const orderDevise = order.devise || devise || "KMF";
+      const totalFormate = `${Math.round(Number(totalOrder || 0)).toLocaleString("fr-FR")} ${orderDevise}`;
       Notification.create({
         userId: req.user.id, boutiqueId: req.boutique.id, orderId: order.id,
         title: "Commande enregistrée",
-        message: `Votre commande #${cmdNum} (${totalFormateeur} €) a été enregistrée avec succès.`,
+        message: `Votre commande #${cmdNum} (${totalFormate}) a été enregistrée avec succès.`,
         type: "order"
       }).catch(() => {});
 
       Notification.create({
         userId: null, boutiqueId: req.boutique.id, orderId: order.id,
         title: "Nouvelle commande reçue !",
-        message: `Nouvelle commande #${cmdNum} reçue de ${req.user.nom} (${totalFormateeur} €).`,
+        message: `Nouvelle commande #${cmdNum} reçue de ${req.user.nom} (${totalFormate}).`,
         type: "order"
       }).catch(() => {});
     }
