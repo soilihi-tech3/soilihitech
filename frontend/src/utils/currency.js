@@ -116,27 +116,6 @@ export const getBoutiqueCurrencyCodes = (boutique = null) => {
   }
 
   if (target) {
-    // La boutique historique Soilihitech conserve toujours ses 2 devises KMF et FCFA
-    const slug = String(target.slug || "").trim().toLowerCase();
-    if (slug === "soilihitech") {
-      let list = target.devisesDisponibles;
-      if (typeof list === "string") {
-        try { list = JSON.parse(list); } catch (e) { list = null; }
-      }
-      if (Array.isArray(list) && list.length >= 2) {
-        const cleaned = Array.from(
-          new Set(
-            list.map((c) => {
-              const s = String(c || "").trim().toUpperCase();
-              return s === "XOF" ? "FCFA" : s;
-            }).filter(Boolean)
-          )
-        );
-        if (cleaned.length >= 2) return cleaned;
-      }
-      return ["KMF", "FCFA"];
-    }
-
     let list = target.devisesDisponibles;
     if (typeof list === "string") {
       try {
@@ -162,9 +141,6 @@ export const getBoutiqueCurrencyCodes = (boutique = null) => {
     if (target.devise) {
       const primary = String(target.devise).trim().toUpperCase();
       const normPrimary = primary === "XOF" ? "FCFA" : primary;
-      if (normPrimary === "KMF" || normPrimary === "FCFA") {
-        return ["KMF", "FCFA"];
-      }
       return [normPrimary];
     }
   }

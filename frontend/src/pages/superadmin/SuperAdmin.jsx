@@ -218,7 +218,7 @@ export default function SuperAdmin() {
         usersCount={users.length}
         user={user}
         logout={logout}
-        onNewBoutique={() => setCreateForm({ nomBoutique: "", slug: "", formuleAbonnement: "standard", nomAdmin: "", emailAdmin: "", motDePasseAdmin: "" })}
+        onNewBoutique={() => setCreateForm({ nomBoutique: "", slug: "", formuleAbonnement: "standard", devise: "FCFA", devisesDisponibles: ["FCFA"], nomAdmin: "", emailAdmin: "", motDePasseAdmin: "" })}
       />
 
       {/* ── MAIN CONTENT AREA ── */}
@@ -227,7 +227,7 @@ export default function SuperAdmin() {
         <SuperAdminHeader
           onRefresh={loadData}
           loading={loading}
-          onNewBoutique={() => setCreateForm({ nomBoutique: "", slug: "", formuleAbonnement: "standard", nomAdmin: "", emailAdmin: "", motDePasseAdmin: "" })}
+          onNewBoutique={() => setCreateForm({ nomBoutique: "", slug: "", formuleAbonnement: "standard", devise: "FCFA", devisesDisponibles: ["FCFA"], nomAdmin: "", emailAdmin: "", motDePasseAdmin: "" })}
           onNewUser={() => setCreateUserForm({ nom: "", email: "", telephone: "", role: "super_admin", boutiqueId: "", motDePasse: "" })}
         />
 
@@ -264,7 +264,7 @@ export default function SuperAdmin() {
               boutiques={boutiques}
               search={search}
               setSearch={setSearch}
-              onNewBoutique={() => setCreateForm({ nomBoutique: "", slug: "", formuleAbonnement: "standard", nomAdmin: "", emailAdmin: "", motDePasseAdmin: "" })}
+              onNewBoutique={() => setCreateForm({ nomBoutique: "", slug: "", formuleAbonnement: "standard", devise: "FCFA", devisesDisponibles: ["FCFA"], nomAdmin: "", emailAdmin: "", motDePasseAdmin: "" })}
               onEdit={setEditForm}
               onModules={(b) => {
                 setActiveTab("global_modules");
@@ -288,7 +288,7 @@ export default function SuperAdmin() {
             boutiques={boutiques}
             search={search}
             setSearch={setSearch}
-            onNewBoutique={() => setCreateForm({ nomBoutique: "", slug: "", formuleAbonnement: "standard", nomAdmin: "", emailAdmin: "", motDePasseAdmin: "" })}
+            onNewBoutique={() => setCreateForm({ nomBoutique: "", slug: "", formuleAbonnement: "standard", devise: "FCFA", devisesDisponibles: ["FCFA"], nomAdmin: "", emailAdmin: "", motDePasseAdmin: "" })}
             onEdit={setEditForm}
             onModules={(b) => {
               setActiveTab("global_modules");

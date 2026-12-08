@@ -378,11 +378,15 @@ router.put("/boutiques/:id", async (req, res, next) => {
     if (Array.isArray(devisesDisponibles) && devisesDisponibles.length > 0) {
       const cleanDevises = Array.from(new Set(devisesDisponibles.map(d => String(d).trim().toUpperCase()).filter(Boolean)));
       boutique.devisesDisponibles = cleanDevises;
+      boutique.changed("devisesDisponibles", true);
       boutique.devise = devise && cleanDevises.includes(String(devise).trim().toUpperCase())
         ? String(devise).trim().toUpperCase()
         : cleanDevises[0];
     } else if (devise) {
-      boutique.devise = String(devise).trim().toUpperCase();
+      const cleanOne = String(devise).trim().toUpperCase();
+      boutique.devise = cleanOne;
+      boutique.devisesDisponibles = [cleanOne];
+      boutique.changed("devisesDisponibles", true);
     }
 
     if (customDomain !== undefined) {
