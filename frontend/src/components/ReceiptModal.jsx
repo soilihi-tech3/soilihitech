@@ -215,22 +215,30 @@ export default function ReceiptModal({
     (order.moyenPaiement ? order.moyenPaiement.toUpperCase() : "PAIEMENT SÉCURISÉ");
 
   // Analyse précise des montants réglés et restant à payer
-  const rawPaye = order.montantPaye !== undefined && order.montantPaye !== null
-    ? Number(order.montantPaye)
-    : (order.statutPaiement === "non_paye" ? 0 : totalAmount);
+  const isCash = order.moyenPaiement === "cash" || order.moyenPaiement === "especes";
+  const isDeliveredOrPickedUp = order.statut === "livree" || order.statut === "recuperee";
+  // Commande en ligne payée à la livraison : reste "En attente" tant que l'admin ne l'a pas marquée Livrée ou Récupérée
+  const isPendingCod = !isPOS && isCash && !isDeliveredOrPickedUp;
 
-  const rawRestant = order.montantRestant !== undefined && order.montantRestant !== null
-    ? Number(order.montantRestant)
-    : (order.statutPaiement === "non_paye" ? totalAmount : Math.max(0, totalAmount - rawPaye));
+  const rawPaye = isPendingCod
+    ? 0
+    : (order.montantPaye !== undefined && order.montantPaye !== null
+      ? Number(order.montantPaye)
+      : (order.statutPaiement === "non_paye" ? 0 : totalAmount));
 
-  const isFullyPaid = order.statutPaiement === "paye" || (rawRestant <= 0 && order.statutPaiement !== "non_paye");
-  const isPartial = order.statutPaiement === "partiel" || (rawRestant > 0 && rawPaye > 0);
-  const isUnpaid = order.statutPaiement === "non_paye" || (rawPaye <= 0 && rawRestant > 0);
+  const rawRestant = isPendingCod
+    ? totalAmount
+    : (order.montantRestant !== undefined && order.montantRestant !== null
+      ? Number(order.montantRestant)
+      : (order.statutPaiement === "non_paye" ? totalAmount : Math.max(0, totalAmount - rawPaye)));
+
+  const isFullyPaid = !isPendingCod && (isDeliveredOrPickedUp || order.statutPaiement === "paye" || (rawRestant <= 0 && order.statutPaiement !== "non_paye"));
+  const isPartial = !isPendingCod && !isFullyPaid && (order.statutPaiement === "partiel" || (rawRestant > 0 && rawPaye > 0));
+  const isUnpaid = isPendingCod || (!isFullyPaid && !isPartial);
 
   const montantPaye = isFullyPaid ? totalAmount : rawPaye;
   const montantRestant = isFullyPaid ? 0 : rawRestant;
-  const isCash = order.moyenPaiement === "cash" || order.moyenPaiement === "especes";
-  const hasChange = isCash && Boolean(order.montantRecu);
+  const hasChange = isCash && isPOS && Boolean(order.montantRecu);
   const hasDebtInfo = isPartial || isUnpaid;
 
   const buildPdfBlob = () => {
@@ -498,8 +506,8 @@ export default function ReceiptModal({
       } else {
         doc.setFont("helvetica", "bold");
         doc.setFontSize(8);
-        doc.setTextColor(220, 38, 38);
-        doc.text("STATUT : NON PAYE (A REGLER)", leftX + 1, y);
+        doc.setTextColor(isPendingCod ? 180 : 220, isPendingCod ? 83 : 38, isPendingCod ? 9 : 38);
+        doc.text(isPendingCod ? "STATUT : EN ATTENTE (PAIEMENT A LA LIVRAISON)" : "STATUT : NON PAYE (A REGLER)", leftX + 1, y);
         y += 4;
 
         doc.setFont("helvetica", "bold");
@@ -1111,24 +1119,24 @@ export default function ReceiptModal({
                     style={{
                       marginTop: 6,
                       padding: "8px 10px",
-                      background: "#FEF2F2",
+                      background: isPendingCod ? "#FFFBEB" : "#FEF2F2",
                       borderRadius: 8,
-                      border: "1px solid #FECACA"
+                      border: isPendingCod ? "1px solid #FCD34D" : "1px solid #FECACA"
                     }}
                   >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <span style={{ fontSize: 11, fontWeight: 900, color: "#991B1B" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                      <span style={{ fontSize: 11, fontWeight: 900, color: isPendingCod ? "#92400E" : "#991B1B" }}>
                         STATUT PAIEMENT :
                       </span>
-                      <span style={{ fontSize: 11.5, fontWeight: 900, color: "#DC2626" }}>
-                        NON PAYÉ (À RÉGLER)
+                      <span style={{ fontSize: 11, fontWeight: 900, color: isPendingCod ? "#B45309" : "#DC2626", textAlign: "right" }}>
+                        {isPendingCod ? "EN ATTENTE (À LA LIVRAISON)" : "NON PAYÉ (À RÉGLER)"}
                       </span>
                     </div>
-                    <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4, paddingTop: 4, borderTop: "1px dashed #FCA5A5" }}>
-                      <span style={{ fontSize: 12, fontWeight: 900, color: "#991B1B" }}>
-                        RESTE À PAYER :
+                    <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4, paddingTop: 4, borderTop: isPendingCod ? "1px dashed #F59E0B" : "1px dashed #FCA5A5" }}>
+                      <span style={{ fontSize: 12, fontWeight: 900, color: isPendingCod ? "#92400E" : "#991B1B" }}>
+                        {isPendingCod ? "À PAYER À LA RÉCEPTION :" : "RESTE À PAYER :"}
                       </span>
-                      <span style={{ fontSize: 13, fontWeight: 900, color: "#DC2626" }}>
+                      <span style={{ fontSize: 13, fontWeight: 900, color: isPendingCod ? "#B45309" : "#DC2626" }}>
                         {fcfa(montantRestant, activeDevise)}
                       </span>
                     </div>

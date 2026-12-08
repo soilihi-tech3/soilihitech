@@ -1312,7 +1312,14 @@ router.patch("/orders/:id/status", async (req, res, next) => {
     }
 
     const newStatut = req.body.statut;
-    await order.update({ statut: newStatut }, { transaction: t });
+    const statusUpdates = { statut: newStatut };
+    // Si la commande est marquée Livrée ou Récupérée, son paiement est automatiquement considéré comme réglé
+    if (newStatut === "livree" || newStatut === "recuperee") {
+      statusUpdates.statutPaiement = "paye";
+      statusUpdates.montantPaye = Number(order.total || 0);
+      statusUpdates.montantRestant = 0;
+    }
+    await order.update(statusUpdates, { transaction: t });
 
     if (newStatut === "annulee" && order.items && order.items.length > 0) {
       for (const item of order.items) {
@@ -1357,12 +1364,13 @@ router.patch("/orders/:id/status", async (req, res, next) => {
     }
 
     User.findByPk(order.clientId).then(clientUser => {
-      if (clientUser && clientUser.email) {
+      if (clientUser && clientUser.email && String(clientUser.email).includes("@") && !String(clientUser.email).endsWith(".local")) {
         Boutique.findByPk(order.boutiqueId).then(b => {
-          sendOrderStatusEmail(clientUser.email, clientUser.nom, order, newStatut, b?.nom || "Marché Vert").catch(() => {});
-        }).catch(() => {});
+          sendOrderStatusEmail(clientUser.email, clientUser.nom, order, newStatut, b?.nom || "ECONOME STORE")
+            .catch((err) => console.error(`⚠️ Email changement statut (${clientUser.email}) non envoyé:`, err.message));
+        }).catch((err) => console.error("⚠️ Erreur recherche boutique pour email statut:", err.message));
       }
-    }).catch(() => {});
+    }).catch((err) => console.error("⚠️ Erreur recherche client pour email statut:", err.message));
 
     res.json(order);
   } catch (err) {

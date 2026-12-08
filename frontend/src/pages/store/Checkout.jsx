@@ -103,7 +103,7 @@ export default function Checkout() {
     }
   }, [user]);
 
-  const defaultModes = { especes: true, mvola: true, holam: true, carte: false, wave: true, orange: true };
+  const defaultModes = { especes: true, mvola: true, holam: false, carte: false, wave: true, orange: true };
   const rawModes = boutique?.modesPaiement || {};
   const modesPaiement = {
     especes: rawModes.especes !== undefined ? !!rawModes.especes : defaultModes.especes,
@@ -145,10 +145,6 @@ export default function Checkout() {
           <span style={{ fontSize: 13, fontWeight: 800, color: "#EA580C" }}>Orange Money</span>
         </div>
       )
-    },
-    { 
-      id: "wero", key: "holam", label: "Wero", sub: "Paiement instantané européen Wero", Icon: Smartphone, available: !!modesPaiement.holam,
-      renderLogo: () => <WeroLogo height={28} />
     },
   ];
 

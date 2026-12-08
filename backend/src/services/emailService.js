@@ -277,13 +277,19 @@ async function envoyerNotificationAdminNouvelleCommande(adminEmail, commande, bo
     const clientNom = plainOrder.client?.nom || plainOrder.nomClient || "Client";
     const totalValue = plainOrder.total !== undefined ? Number(plainOrder.total) : ((Number(plainOrder.sousTotal) || 0) + (Number(plainOrder.fraisLivraison) || 0));
     const totalFormatted = totalValue.toLocaleString('fr-FR');
+    const currencyCode = plainOrder.devise || "KMF";
     
     const isPaid = plainOrder.statutPaiement === 'paye';
-    const isCard = plainOrder.moyenPaiement === 'carte' || plainOrder.moyenPaiement === 'wero';
-    const paymentMethodDisplay = isCard ? 'Paiement en ligne (Carte/Wero)' : 'Paiement à la livraison/retrait';
-    const paymentStatusDisplay = isPaid ? '<strong style="color: #059669;">✅ DÉJÀ PAYÉ</strong>' : '<strong style="color: #D97706;">⏳ NON PAYÉ (À encaisser)</strong>';
+    const mp = String(plainOrder.moyenPaiement || "").toLowerCase();
+    const paymentMethodDisplay =
+      mp === "wave" ? "Wave (Paiement mobile)"
+      : (mp === "orange" || mp === "orange_money") ? "Orange Money"
+      : mp === "mvola" ? "MVola"
+      : mp === "carte" ? "Carte bancaire"
+      : "Paiement à la livraison / retrait";
+    const paymentStatusDisplay = isPaid ? '<strong style="color: #059669;">✅ DÉJÀ PAYÉ</strong>' : '<strong style="color: #D97706;">⏳ EN ATTENTE DE PAIEMENT (À encaisser)</strong>';
 
-    const originUrl = baseUrl || process.env.FRONTEND_URL || "http://localhost:5173";
+    const originUrl = baseUrl || process.env.FRONTEND_URL || "https://economestore.com";
     const adminUrl = `${originUrl}/admin/commandes`;
 
     const isRecharge = plainOrder.typeVente === 'recharge_mobile' || (plainOrder.notes && plainOrder.notes.includes("recharge_mobile"));
@@ -315,7 +321,7 @@ async function envoyerNotificationAdminNouvelleCommande(adminEmail, commande, bo
           <div style="background: #f1f5f9; padding: 16px; border-radius: 10px; margin: 18px 0;">
             <div style="font-size: 14px; color: #475569; margin-bottom: 6px;">Client : <strong style="color: #163424;">${clientNom}</strong></div>
             <div style="font-size: 14px; color: #475569; margin-bottom: 6px;">N° de Commande : <strong style="color: #163424;">#${cmdId}</strong></div>
-            <div style="font-size: 14px; color: #475569; margin-bottom: 6px;">Montant Total : <strong style="color: #163424;">${totalFormatted} €</strong></div>
+            <div style="font-size: 14px; color: #475569; margin-bottom: 6px;">Montant Total : <strong style="color: #163424;">${totalFormatted} ${currencyCode}</strong></div>
             <div style="font-size: 14px; color: #475569; margin-bottom: 6px;">Méthode : <strong>${paymentMethodDisplay}</strong></div>
             <div style="font-size: 14px; color: #475569; margin-bottom: 6px;">Statut : ${paymentStatusDisplay}</div>
             ${isRecharge ? rechargeDetailsHtml : `<div style="font-size: 14px; color: #475569;">Mode de Livraison : <strong>${plainOrder.modeLivraison === 'domicile' ? 'Livraison à domicile' : 'Retrait en boutique'}</strong></div>`}
@@ -328,7 +334,7 @@ async function envoyerNotificationAdminNouvelleCommande(adminEmail, commande, bo
       </div>
     `;
 
-    const subject = `${isRecharge ? '[Recharge Mobile]' : '[Nouvelle Commande]'} #${cmdId} de ${clientNom} (${totalFormatted} EUR) - ${boutiqueNom}`;
+    const subject = `${isRecharge ? '[Recharge Mobile]' : '[Nouvelle Commande]'} #${cmdId} de ${clientNom} (${totalFormatted} ${currencyCode}) - ${boutiqueNom}`;
     return await sendEmailCore({ to: adminEmail, subject, html, type: "admin_notification" });
   } catch (err) {
     console.error("❌ [EMAIL ADMIN NOTIFICATION ERROR]:", err.message);
@@ -359,16 +365,42 @@ async function envoyerChangementStatut(email, commande, ancienStatut, nouveauSta
     const statusTitle = statusLabels[nouveauStatut] || nouveauStatut;
     const clientNom = plainOrder.client?.nom || plainOrder.nomClient || "Cher Client";
 
-    const baseUrl = process.env.FRONTEND_URL || "http://localhost:5173";
+    const baseUrl = process.env.FRONTEND_URL || "https://economestore.com";
     const suiviUrl = rawId ? `${baseUrl}/mes-commandes?orderId=${rawId}` : `${baseUrl}/mes-commandes`;
 
-    const html = renderTemplate("changement-statut.html", {
-      nom: clientNom,
-      commandeId: cmdId,
-      nouveauStatut: statusTitle,
-      boutiqueNom: boutiqueNom || "EasyMarket",
-      suiviUrl
-    });
+    let html = "";
+    try {
+      html = renderTemplate("changement-statut.html", {
+        nom: clientNom,
+        commandeId: cmdId,
+        nouveauStatut: statusTitle,
+        boutiqueNom: boutiqueNom || "ECONOME STORE",
+        suiviUrl
+      });
+    } catch (_) {
+      html = "";
+    }
+
+    if (!html || !html.trim()) {
+      html = `
+        <div style="font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; background: #f8fafc; border-radius: 16px;">
+          <div style="background: #163424; padding: 20px; border-radius: 12px; text-align: center; color: #ffffff; margin-bottom: 20px;">
+            <h2 style="margin: 0; font-size: 20px;">Mise à jour de votre commande #${cmdId}</h2>
+            <p style="margin: 6px 0 0; opacity: 0.9; font-size: 14px;">${boutiqueNom || "ECONOME STORE"}</p>
+          </div>
+          <div style="background: #ffffff; padding: 24px; border-radius: 12px; border: 1px solid #e2e8f0;">
+            <p style="font-size: 15px; color: #1e293b; margin-top: 0;">Bonjour <strong>${clientNom}</strong>,</p>
+            <p style="font-size: 15px; color: #334155;">Le statut de votre commande <strong>#${cmdId}</strong> vient d'être mis à jour :</p>
+            <div style="background: #EFF6FF; border-left: 4px solid #2563EB; padding: 14px 16px; border-radius: 8px; margin: 18px 0; font-size: 16px; font-weight: bold; color: #1E40AF;">
+              ${statusTitle}
+            </div>
+            <div style="text-align: center; margin-top: 24px;">
+              <a href="${suiviUrl}" style="background: #2563EB; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 30px; font-weight: bold; font-size: 14px; display: inline-block;">Suivre ma commande</a>
+            </div>
+          </div>
+        </div>
+      `;
+    }
 
     const subject = `Mise à jour Commande #${cmdId} : ${statusTitle} — ${boutiqueNom}`;
     return await sendEmailCore({ to: email, subject, html, type: "statut_commande" });

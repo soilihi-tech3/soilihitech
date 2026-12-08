@@ -1001,11 +1001,6 @@ export default function ProductDetail() {
                     ({activeVariantLabel})
                   </span>
                 ) : null}
-                {isVariantSpecific && Number(product.stock) > displayStock ? (
-                  <span style={{ marginLeft: 6, opacity: 0.65, fontWeight: 500, fontSize: 12 }}>
-                    · Stock total boutique : {product.stock}
-                  </span>
-                ) : null}
                 {variantInCart > 0 ? (
                   <span style={{ marginLeft: 6, color: "var(--ink)", fontWeight: 600 }}>
                     · {variantInCart} déjà au panier

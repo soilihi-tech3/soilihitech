@@ -480,6 +480,9 @@ router.post("/:slug/orders", loadBoutique, authenticate, requireRole("client"), 
       modeLivraison, adresseLivraison, moyenPaiement, sousTotal, fraisLivraison,
       fraisPaiement,
       total: totalOrder,
+      statutPaiement: "non_paye",
+      montantPaye: 0,
+      montantRestant: totalOrder,
       devise: devise || "KMF",
       captureUrl: captureUrl || null,
     }, { transaction: t });
@@ -526,19 +529,43 @@ router.post("/:slug/orders", loadBoutique, authenticate, requireRole("client"), 
     }
 
     const { envoyerNotificationAdminNouvelleCommande, envoyerConfirmationCommande } = require("../services/emailService");
-    const originUrl = req.headers.origin || process.env.FRONTEND_URL || "http://localhost:5173";
+    const originUrl = req.headers.origin || process.env.FRONTEND_URL || "https://economestore.com";
 
     if (statutInit !== "en_attente_paiement") {
-      // Notification e-mail transactionnelle au client
-      if (req.user.email) {
-        envoyerConfirmationCommande(req.user.email, complete, req.boutique.nom).catch((err) => console.error("⚠️ Email confirmation client non envoyé:", err.message));
+      // 1. Notification e-mail transactionnelle au client
+      if (req.user.email && String(req.user.email).includes("@") && !String(req.user.email).endsWith(".local")) {
+        envoyerConfirmationCommande(req.user.email, complete, req.boutique.nom)
+          .catch((err) => console.error("⚠️ Email confirmation client non envoyé:", err.message));
       }
 
-      // Notification e-mail transactionnelle à l'administrateur de la boutique
-      const adminEmail = req.boutique.emailContact || process.env.BREVO_SENDER_EMAIL;
-      if (adminEmail) {
-        envoyerNotificationAdminNouvelleCommande(adminEmail, complete, req.boutique.nom, originUrl).catch((err) => console.error("⚠️ Email notification admin non envoyé:", err.message));
-      }
+      // 2. Notification e-mail transactionnelle à TOUS les administrateurs de la boutique
+      (async () => {
+        try {
+          const adminRecipients = new Set();
+          const adminUsers = await User.findAll({
+            where: { boutiqueId: req.boutique.id, role: "admin" },
+            attributes: ["email"]
+          });
+          for (const au of adminUsers) {
+            if (au.email && String(au.email).includes("@") && !String(au.email).endsWith(".local")) {
+              adminRecipients.add(String(au.email).trim().toLowerCase());
+            }
+          }
+          if (req.boutique.emailContact && String(req.boutique.emailContact).includes("@")) {
+            adminRecipients.add(String(req.boutique.emailContact).trim().toLowerCase());
+          }
+          if (adminRecipients.size === 0 && process.env.BREVO_SENDER_EMAIL) {
+            adminRecipients.add(String(process.env.BREVO_SENDER_EMAIL).trim().toLowerCase());
+          }
+
+          for (const destEmail of adminRecipients) {
+            await envoyerNotificationAdminNouvelleCommande(destEmail, complete, req.boutique.nom, originUrl)
+              .catch((err) => console.error(`⚠️ Email notification admin (${destEmail}) non envoyé:`, err.message));
+          }
+        } catch (err) {
+          console.error("⚠️ Erreur résolution emails admin:", err.message);
+        }
+      })();
     }
 
     clearCachePattern("/api/store").catch(() => {});
