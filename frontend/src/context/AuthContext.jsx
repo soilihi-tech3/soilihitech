@@ -238,6 +238,29 @@ export function AuthProvider({ children }) {
     return u;
   }
 
+  async function loginWithGoogle(credential) {
+    const res = await api.post("/auth/google", { credential });
+    clearSwrCache();
+    localStorage.setItem("token", res.data.token);
+    const u = res.data.user;
+    if (u?.boutiqueId) {
+      localStorage.setItem("active_admin_boutique_id", String(u.boutiqueId));
+      setActiveBoutiqueId(Number(u.boutiqueId));
+    } else {
+      localStorage.removeItem("active_admin_boutique_id");
+      setActiveBoutiqueId(null);
+    }
+    try { localStorage.setItem("cached_user", JSON.stringify(u)); } catch (e) {}
+    setUser(u);
+    refreshBoutique(u);
+    if (u && (u.role === "admin" || u.role === "employe")) {
+      fetchMyBoutiques();
+    } else {
+      setMyBoutiques([]);
+    }
+    return u;
+  }
+
   async function register(nom, email, telephone, motDePasse) {
     const res = await api.post("/auth/register", { nom, email, telephone, motDePasse });
     if (res.data.token) {
@@ -287,6 +310,7 @@ export function AuthProvider({ children }) {
       refreshBoutique,
       loading,
       login,
+      loginWithGoogle,
       register,
       verifyOtp,
       resendOtp,

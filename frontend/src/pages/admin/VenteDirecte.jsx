@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "react-hot-toast";
 import { 
@@ -98,15 +98,17 @@ export function getProductVariants(p) {
 
   couleurs.forEach((c, idx) => {
     const nom = typeof c === "string" ? c : (c.nom || c.couleur || `Couleur ${idx + 1}`);
+    const modeleAssocie = typeof c === "object" && c.modeleAssocie ? String(c.modeleAssocie).trim() : null;
     const stk = typeof c === "object" && (c.quantite !== undefined || c.stock !== undefined)
       ? Number(c.quantite !== undefined ? c.quantite : c.stock)
       : Number(p.stock || 0);
     const photo = resolveVariantPhoto(c, nom, idx, p, productImages);
     variants.push({
-      key: `couleur_${idx}_${nom}`,
+      key: `couleur_${idx}_${modeleAssocie || "all"}_${nom}`,
       type: "couleur",
-      typeLabel: "Couleur",
+      typeLabel: modeleAssocie ? `${modeleAssocie}` : "Couleur",
       nom,
+      modeleAssocie,
       stock: stk,
       photo: photo || p.imageUrl,
       prixSpecifique: null
@@ -153,6 +155,8 @@ export default function VenteDirecte() {
   const [clientTelephone, setClientTelephone] = useState("");
   const [moyenPaiement, setMoyenPaiement] = useState("cash");
   const [loading, setLoading] = useState(false);
+  const isSubmittingRef = useRef(false);
+  const cartIdempotencyKeyRef = useRef(null);
   const [completedSale, setCompletedSale] = useState(null);
   const [mobileTab, setMobileTab] = useState("produits"); // 'produits' | 'panier'
   const [activeCurrency, setActiveCurrency] = useState(() => getActiveCurrency());
@@ -426,7 +430,7 @@ export default function VenteDirecte() {
       return;
     }
 
-    const cartKey = `prod_${p.id}_${variant.type}_${variant.nom}`;
+    const cartKey = `prod_${p.id}_${variant.type}_${variant.modeleAssocie || "all"}_${variant.nom}`;
     setCart(prev => {
       const exist = prev.find(item => item.cartKey === cartKey);
       if (exist) {
@@ -441,12 +445,12 @@ export default function VenteDirecte() {
         cartKey,
         product: p,
         quantite: 1,
-        selectedModele: variant.type === "modele" ? variant.nom : null,
+        selectedModele: variant.type === "modele" ? variant.nom : (variant.modeleAssocie || null),
         selectedCouleur: variant.type === "couleur" ? variant.nom : null,
         selectedSenteur: variant.type === "senteur" ? variant.nom : null,
         selectedImageUrl: variant.photo || p.imageUrl,
         prixVendu: variant.prixSpecifique || "",
-        variantLabel: `${variant.typeLabel}: ${variant.nom}`,
+        variantLabel: variant.modeleAssocie ? `${variant.modeleAssocie} • ${variant.nom}` : `${variant.typeLabel}: ${variant.nom}`,
         stockMax: variant.stock
       }];
     });
@@ -501,6 +505,7 @@ export default function VenteDirecte() {
 
   async function handleValiderVente() {
     if (cart.length === 0) return;
+    if (isSubmittingRef.current || loading) return;
 
     if (isDette) {
       if (!clientNom.trim() || clientNom.trim().toLowerCase() === "client comptoir") {
@@ -517,6 +522,7 @@ export default function VenteDirecte() {
       }
     }
 
+    isSubmittingRef.current = true;
     setLoading(true);
 
     const itemsPayload = cart.map(item => {
@@ -534,7 +540,10 @@ export default function VenteDirecte() {
       };
     });
 
-    const idempotencyKey = `sale_${Date.now()}_${Math.random().toString(36).substr(2, 8)}`;
+    if (!cartIdempotencyKeyRef.current) {
+      cartIdempotencyKeyRef.current = `sale_${Date.now()}_${Math.random().toString(36).substr(2, 8)}`;
+    }
+    const idempotencyKey = cartIdempotencyKeyRef.current;
     const finalStatutPaiement = isDette ? (numMontantRecu > 0 ? "partiel" : "non_paye") : "paye";
     const finalMontantPaye = isDette ? numMontantRecu : sousTotal;
     const finalMontantRestant = isDette ? resteAPayer : 0;
@@ -620,6 +629,7 @@ export default function VenteDirecte() {
       });
 
       setCompletedSale(offlineSale);
+      cartIdempotencyKeyRef.current = null;
       setCart([]);
       setClientNom("");
       setClientTelephone("");
@@ -629,8 +639,12 @@ export default function VenteDirecte() {
     };
 
     if (!navigator.onLine) {
-      await processOfflineSale();
-      setLoading(false);
+      try {
+        await processOfflineSale();
+      } finally {
+        isSubmittingRef.current = false;
+        setLoading(false);
+      }
       return;
     }
 
@@ -645,6 +659,7 @@ export default function VenteDirecte() {
         res = await api.post("/admin/ventes/directe", saleData);
       }
 
+      cartIdempotencyKeyRef.current = null;
       setCompletedSale({
         ...res.data,
         montantRecu: numMontantRecu > 0 ? numMontantRecu : null,
@@ -664,6 +679,7 @@ export default function VenteDirecte() {
         toast.error(err.response?.data?.message || "Erreur lors de la validation de la vente.");
       }
     } finally {
+      isSubmittingRef.current = false;
       setLoading(false);
     }
   }

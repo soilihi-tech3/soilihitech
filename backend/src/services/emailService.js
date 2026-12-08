@@ -65,7 +65,7 @@ async function sendEmailCore({ to, subject, html, type = "general" }) {
 
   const apiKey = (process.env.BREVO_API_KEY || process.env.SENDINBLUE_API_KEY || "").trim();
   const senderEmail = (process.env.BREVO_SENDER_EMAIL || "soilihiabdou99@gmail.com").trim();
-  const senderName = (process.env.BREVO_SENDER_NAME || "EasyMarket").trim();
+  const senderName = (process.env.BREVO_SENDER_NAME || "ECONOME STORE").trim().replace(/^["']|["']$/g, "");
 
   // Version texte brut pour maximiser la délivrabilité
   const textContent = html
@@ -165,7 +165,7 @@ async function envoyerOTP(email, code, nomUtilisateur = "Client") {
     const html = renderTemplate("otp.html", {
       nom: nomUtilisateur || "Client",
       code,
-      appName: process.env.BREVO_SENDER_NAME || "EasyMarket"
+      appName: (process.env.BREVO_SENDER_NAME || "ECONOME STORE").trim().replace(/^["']|["']$/g, "")
     });
 
     const subject = `${code} est votre code de vérification — EasyMarket`;
@@ -386,7 +386,7 @@ async function envoyerResetMotDePasse(email, resetUrl, nomUtilisateur = "Client"
     const html = renderTemplate("reset-password.html", {
       nom: nomUtilisateur || "Client",
       resetUrl,
-      appName: process.env.BREVO_SENDER_NAME || "EasyMarket"
+      appName: (process.env.BREVO_SENDER_NAME || "ECONOME STORE").trim().replace(/^["']|["']$/g, "")
     });
 
     const subject = `Réinitialisation de votre mot de passe — EasyMarket`;

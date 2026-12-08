@@ -390,7 +390,7 @@ export default function AdminProduits() {
       ...f,
       couleurs: [
         ...(f.couleurs || []),
-        { nom: "", codeHex: "#1E40AF", imageUrl: "", prixKMF: "", prixFCFA: "", stock: "" }
+        { nom: "", codeHex: "#1E40AF", imageUrl: "", modeleAssocie: "", prixKMF: "", prixFCFA: "", stock: "" }
       ]
     }));
   }
@@ -2302,6 +2302,34 @@ export default function AdminProduits() {
                       </div>
 
                       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 12 }}>
+                        {(form.modelesCompatibles || []).length > 0 && (
+                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                            <span style={{ color: "#1D4ED8", fontWeight: 700 }}>Modèle associé :</span>
+                            <select
+                              value={couleur.modeleAssocie || ""}
+                              onChange={(e) => updateColorVariant(cIdx, "modeleAssocie", e.target.value)}
+                              style={{
+                                height: 30, fontSize: 12, padding: "2px 8px", borderRadius: 6,
+                                border: couleur.modeleAssocie ? "1.5px solid #2563EB" : "1px solid var(--line)",
+                                background: couleur.modeleAssocie ? "#EFF6FF" : "#fff",
+                                color: couleur.modeleAssocie ? "#1E40AF" : "var(--ink)",
+                                fontWeight: 700, maxWidth: 200
+                              }}
+                              title="Précisez pour quel modèle de téléphone cette couleur est disponible"
+                            >
+                              <option value="">Tous les modèles</option>
+                              {(form.modelesCompatibles || []).map((m, mIdx) => {
+                                const mName = typeof m === "string" ? m : (m.nomComplet || m.nom || m.modele || "");
+                                if (!mName) return null;
+                                return (
+                                  <option key={mIdx} value={mName}>
+                                    {mName}
+                                  </option>
+                                );
+                              })}
+                            </select>
+                          </div>
+                        )}
                         <span style={{ color: "var(--muted)", fontWeight: 700 }}>Prix (optionnel) :</span>
                         <input
                           type="number"

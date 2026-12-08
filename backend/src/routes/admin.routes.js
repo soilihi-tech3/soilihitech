@@ -2038,14 +2038,23 @@ router.put("/boutique", requireRole("admin"), async (req, res, next) => {
 
 /* ---------------------- VENTE DIRECTE (POS CAISSE) ---------------------- */
 
+// Verrou mémoire anti-doublon pour les ventes directes simultanées (double clic ou reconnexion)
+const inFlightDirectSales = new Set();
+
 router.post("/ventes/directe", async (req, res, next) => {
+  const { items, clientNom, clientTelephone, moyenPaiement, devise, montantRecu, montantPaye, montantRestant, dateEcheance, statutPaiement, idempotencyKey } = req.body;
+  const lockKey = idempotencyKey ? String(idempotencyKey).trim() : null;
+
   try {
-    const { items, clientNom, clientTelephone, moyenPaiement, devise, montantRecu, montantPaye, montantRestant, dateEcheance, statutPaiement, idempotencyKey } = req.body;
-    if (idempotencyKey) {
-      const existing = await getCache(`idempotency:${idempotencyKey}`);
+    if (lockKey) {
+      const existing = await getCache(`idempotency:${lockKey}`);
       if (existing) {
         return res.status(200).json(existing);
       }
+      if (inFlightDirectSales.has(lockKey)) {
+        return res.status(409).json({ message: "Cette vente est déjà en cours d'enregistrement. Veuillez patienter quelques secondes." });
+      }
+      inFlightDirectSales.add(lockKey);
     }
     if (!items || !items.length) {
       return res.status(400).json({ message: "Le panier de vente est vide." });
@@ -2128,6 +2137,48 @@ router.post("/ventes/directe", async (req, res, next) => {
       }
     }
 
+    // Contrôle anti-doublon en base de données (fenêtre de 15 secondes) même si la clé d'idempotence a changé après une coupure réseau
+    const fifteenSecondsAgo = new Date(Date.now() - 15000);
+    const incomingSig = items
+      .map(it => `${Number(it.productId)}:${Number(it.quantite)}`)
+      .sort()
+      .join("|");
+
+    const recentCandidates = await Order.findAll({
+      where: {
+        boutiqueId: req.boutiqueId,
+        employeAssigneId: req.user.id,
+        typeVente: "vente_directe",
+        moyenPaiement: moyenPaiement || "cash",
+        devise: saleCurrency,
+        createdAt: { [Op.gte]: fifteenSecondsAgo }
+      },
+      include: [
+        { model: OrderItem, as: "items", include: [{ model: Product, as: "product" }] },
+        { model: User, as: "client", attributes: ["nom", "telephone"] },
+        { model: User, as: "employeAssigne", attributes: ["nom"] }
+      ],
+      order: [["createdAt", "DESC"]],
+      limit: 5
+    });
+
+    const duplicateOrder = recentCandidates.find(cand => {
+      if (Math.abs(Number(cand.total || 0) - Number(sousTotal || 0)) > 0.01) return false;
+      const candSig = (cand.items || [])
+        .map(it => `${Number(it.productId)}:${Number(it.quantite)}`)
+        .sort()
+        .join("|");
+      return candSig === incomingSig;
+    });
+
+    if (duplicateOrder) {
+      console.warn(`🛡️ [ANTI-DOUBLON POS] Vente identique détectée dans les 15s (#${duplicateOrder.id}), renvoi de l'existante sans dupliquer.`);
+      if (lockKey) {
+        await setCache(`idempotency:${lockKey}`, duplicateOrder, 86400).catch(() => {});
+      }
+      return res.status(200).json(duplicateOrder);
+    }
+
     // Création de la commande directe (statut "recuperee" / effectuée)
     const order = await Order.create({
       boutiqueId: req.boutiqueId,
@@ -2170,12 +2221,24 @@ router.post("/ventes/directe", async (req, res, next) => {
         p.stock = Math.max(0, p.stock - it.quantite);
         p.ventesCount = (p.ventesCount || 0) + it.quantite;
 
-        // Décrémenter la couleur spécifique si vendue
+        // Décrémenter la couleur spécifique si vendue (en tenant compte du modèle associé si précisé)
         if (chosenCouleur && p.couleurs) {
           let list = typeof p.couleurs === "string" ? JSON.parse(p.couleurs) : p.couleurs;
           if (Array.isArray(list)) {
+            const targetColor = String(chosenCouleur).trim().toLowerCase();
+            const targetModel = chosenModele ? String(chosenModele).trim().toLowerCase() : "";
+            const hasExactModelColor = targetModel && list.some(
+              c => c.nom && String(c.nom).trim().toLowerCase() === targetColor &&
+                   c.modeleAssocie && String(c.modeleAssocie).trim().toLowerCase() === targetModel
+            );
             list = list.map(c => {
-              if (c.nom && String(c.nom).trim().toLowerCase() === String(chosenCouleur).trim().toLowerCase()) {
+              const nameMatches = c.nom && String(c.nom).trim().toLowerCase() === targetColor;
+              if (!nameMatches) return c;
+              const cModel = c.modeleAssocie ? String(c.modeleAssocie).trim().toLowerCase() : "";
+              const modelMatches = hasExactModelColor
+                ? (cModel === targetModel)
+                : (!cModel || !targetModel || cModel === targetModel);
+              if (modelMatches) {
                 const cur = c.quantite !== undefined && c.quantite !== null ? Number(c.quantite) : (c.stock !== undefined && c.stock !== null ? Number(c.stock) : null);
                 if (cur !== null) {
                   const updated = Math.max(0, cur - it.quantite);
@@ -2241,12 +2304,18 @@ router.post("/ventes/directe", async (req, res, next) => {
     broadcast("order_created", { orderId: order.id, clientId: client.id, boutiqueId: req.boutiqueId });
     broadcast("product_updated", { boutiqueId: req.boutiqueId });
 
-    if (idempotencyKey) {
-      await setCache(`idempotency:${idempotencyKey}`, fullOrder, 86400).catch(() => {});
+    if (lockKey) {
+      await setCache(`idempotency:${lockKey}`, fullOrder, 86400).catch(() => {});
     }
 
     res.status(201).json(fullOrder);
-  } catch (err) { next(err); }
+  } catch (err) {
+    next(err);
+  } finally {
+    if (lockKey) {
+      inFlightDirectSales.delete(lockKey);
+    }
+  }
 });
 
 /* ---------------------- GESTION DES FOURNISSEURS ---------------------- */

@@ -60,6 +60,45 @@ export default function ProductDetail() {
   const [selectedBrandFilter, setSelectedBrandFilter] = useState("all");
   const [missingSelectionAlert, setMissingSelectionAlert] = useState(false);
 
+  // Filtrer les couleurs selon le modèle de téléphone sélectionné (si des couleurs sont liées à des modèles précis)
+  const displayedCouleurs = useMemo(() => {
+    if (!couleursList || couleursList.length === 0) return [];
+    if (!selectedModele) return couleursList;
+    const activeModelName = (
+      typeof selectedModele === "string"
+        ? selectedModele
+        : (selectedModele.nomComplet || selectedModele.nom || selectedModele.modele || "")
+    ).trim().toLowerCase();
+    if (!activeModelName) return couleursList;
+
+    const matching = couleursList.filter((c) => {
+      const linked = (c.modeleAssocie || "").trim().toLowerCase();
+      return !linked || linked === activeModelName;
+    });
+    return matching;
+  }, [couleursList, selectedModele]);
+
+  // Quand le client change de modèle de téléphone, synchroniser la couleur sélectionnée sur les couleurs disponibles de ce modèle
+  useEffect(() => {
+    if (!couleursList || couleursList.length === 0) return;
+    if (displayedCouleurs.length === 0) {
+      setSelectedCouleur(null);
+      return;
+    }
+    const stillValid = selectedCouleur && displayedCouleurs.some(
+      (c) => c.nom === selectedCouleur.nom && (c.modeleAssocie || "") === (selectedCouleur.modeleAssocie || "")
+    );
+    if (!stillValid) {
+      const firstInStock = displayedCouleurs.find((c) => {
+        const s = c.quantite !== undefined && c.quantite !== null && c.quantite !== ""
+          ? Number(c.quantite)
+          : (c.stock !== undefined && c.stock !== null && c.stock !== "" ? Number(c.stock) : null);
+        return s === null || s > 0;
+      });
+      setSelectedCouleur(firstInStock || displayedCouleurs[0]);
+    }
+  }, [selectedModele, displayedCouleurs]);
+
   // Sync default color & senteur on product load
   useEffect(() => {
     if (couleursList && couleursList.length > 0) {
@@ -575,7 +614,8 @@ export default function ProductDetail() {
             <div style={{ marginTop: 14, padding: "14px 16px", background: "var(--card)", borderRadius: 16, border: "1px solid var(--line)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 6 }}>
                 <span style={{ fontSize: 13, fontWeight: 700, color: "var(--ink)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                  Couleur : <strong style={{ color: isSelectedColorOutOfStock ? "#DC2626" : "var(--forest)", textTransform: "none", fontSize: 14 }}>{selectedCouleur?.nom || "Choisir une couleur"}</strong>
+                  Couleur{selectedModele ? ` (${typeof selectedModele === "string" ? selectedModele : (selectedModele.nomComplet || selectedModele.nom || "")})` : ""} :{" "}
+                  <strong style={{ color: isSelectedColorOutOfStock ? "#DC2626" : "var(--forest)", textTransform: "none", fontSize: 14 }}>{selectedCouleur?.nom || "Choisir une couleur"}</strong>
                 </span>
                 {selectedCouleur && selectedColorStock !== null && (
                   <span style={{
@@ -589,18 +629,30 @@ export default function ProductDetail() {
                 )}
               </div>
 
+              {displayedCouleurs.length === 0 ? (
+                <div style={{ fontSize: 12.5, color: "#B45309", background: "#FFFBEB", border: "1px solid #FDE68A", borderRadius: 10, padding: "8px 12px", fontWeight: 600 }}>
+                  Aucune couleur spécifique n'est disponible pour ce modèle. Essayez un autre modèle ci-contre.
+                </div>
+              ) : (
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-                {couleursList.map((c, idx) => {
-                  const isSelected = selectedCouleur?.nom === c.nom;
+                {displayedCouleurs.map((c, idx) => {
+                  const isSelected = selectedCouleur?.nom === c.nom && (selectedCouleur?.modeleAssocie || "") === (c.modeleAssocie || "");
                   const cStock = getVariantStock(c);
                   const isOutOfStock = cStock !== null && cStock <= 0;
 
                   return (
                     <button
-                      key={idx}
+                      key={`${c.nom}_${c.modeleAssocie || "all"}_${idx}`}
                       type="button"
                       onClick={() => {
                         handleSelectColor(c);
+                        if (!selectedModele && c.modeleAssocie && modelesList.length > 0) {
+                          const linkedModel = modelesList.find((m) => {
+                            const mName = typeof m === "string" ? m : (m.nomComplet || m.nom || m.modele || "");
+                            return mName.trim().toLowerCase() === c.modeleAssocie.trim().toLowerCase();
+                          });
+                          if (linkedModel) setSelectedModele(linkedModel);
+                        }
                         if (isOutOfStock) {
                           showToast(`Le coloris "${c.nom}" est actuellement en rupture de stock. Veuillez choisir un autre coloris disponible.`, "warning");
                         }
@@ -645,6 +697,11 @@ export default function ProductDetail() {
                       <span style={{ fontSize: 13, fontWeight: isSelected ? 800 : 600, color: isSelected ? (isOutOfStock ? "#B91C1C" : "var(--forest-dark)") : (isOutOfStock ? "#94A3B8" : "var(--ink)"), textDecoration: isOutOfStock ? "line-through" : "none" }}>
                         {c.nom}
                       </span>
+                      {!selectedModele && c.modeleAssocie && (
+                        <span style={{ fontSize: 10, fontWeight: 700, color: "#1D4ED8", background: "#EFF6FF", padding: "1px 6px", borderRadius: 8, border: "1px solid #BFDBFE" }}>
+                          {c.modeleAssocie}
+                        </span>
+                      )}
                       {isOutOfStock ? (
                         <span style={{ fontSize: 10, fontWeight: 800, color: "#DC2626", background: "#FEE2E2", padding: "1px 6px", borderRadius: 10 }}>
                           Épuisé
@@ -666,6 +723,7 @@ export default function ProductDetail() {
                   );
                 })}
               </div>
+              )}
             </div>
           )}
 

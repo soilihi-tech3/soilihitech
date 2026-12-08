@@ -18,8 +18,15 @@ const COUNTRY_CODES = [
   { flag: "🌍", code: "+", label: "Autre (+)" }
 ];
 
+const GOOGLE_CLIENT_ID =
+  import.meta.env.VITE_GOOGLE_CLIENT_ID ||
+  "496829118154-ifg5amooc56vptf4oorlfs3u77t51rem.apps.googleusercontent.com";
+
 export default function Login({ defaultMode }) {
-  const { login, register, verifyOtp, resendOtp, boutique } = useAuth();
+  const { login, loginWithGoogle, register, verifyOtp, resendOtp, boutique } = useAuth();
+  const googleSignInRef = useRef(null);
+  const googleSignUpRef = useRef(null);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const [params] = useSearchParams();
@@ -105,6 +112,77 @@ export default function Login({ defaultMode }) {
     const secs = seconds % 60;
     return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
   }
+
+  // ─── CONNEXION DIRECTE GOOGLE ───
+  async function handleGoogleCredentialResponse(response) {
+    if (!response?.credential) return;
+    setLoginErreur("");
+    setSignupErreur("");
+    setGoogleLoading(true);
+    try {
+      const user = await loginWithGoogle(response.credential);
+      const redirect = params.get("redirect");
+      if (user?.mustChangePassword) return;
+      if (redirect) navigate(redirect);
+      else if (user.role === "super_admin") navigate("/super-admin");
+      else if (user.role === "admin" || user.role === "employe") navigate("/admin");
+      else navigate("/");
+    } catch (err) {
+      const msg = err.response?.data?.message || "Impossible de se connecter avec Google. Veuillez réessayer.";
+      setLoginErreur(msg);
+      setSignupErreur(msg);
+    } finally {
+      setGoogleLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    let attempts = 0;
+    const renderGoogleButtons = () => {
+      if (!window.google?.accounts?.id) return false;
+      try {
+        window.google.accounts.id.initialize({
+          client_id: GOOGLE_CLIENT_ID,
+          callback: handleGoogleCredentialResponse
+        });
+        if (googleSignInRef.current) {
+          googleSignInRef.current.innerHTML = "";
+          window.google.accounts.id.renderButton(googleSignInRef.current, {
+            theme: "outline",
+            size: "large",
+            shape: "pill",
+            text: "continue_with",
+            locale: "fr",
+            width: 300
+          });
+        }
+        if (googleSignUpRef.current) {
+          googleSignUpRef.current.innerHTML = "";
+          window.google.accounts.id.renderButton(googleSignUpRef.current, {
+            theme: "outline",
+            size: "large",
+            shape: "pill",
+            text: "signup_with",
+            locale: "fr",
+            width: 300
+          });
+        }
+        return true;
+      } catch (e) {
+        return false;
+      }
+    };
+
+    if (!renderGoogleButtons()) {
+      const interval = setInterval(() => {
+        attempts += 1;
+        if (renderGoogleButtons() || attempts >= 25) {
+          clearInterval(interval);
+        }
+      }, 250);
+      return () => clearInterval(interval);
+    }
+  }, [mode, signupStep]);
 
   // ─── SOUMISSION CONNEXION ───
   async function onSubmitLogin(e) {
@@ -947,9 +1025,19 @@ export default function Login({ defaultMode }) {
                   </button>
                 </div>
 
-                <button className="bs-dual-btn" type="submit" disabled={signupLoading}>
+                <button className="bs-dual-btn" type="submit" disabled={signupLoading || googleLoading}>
                   {signupLoading ? <span className="bs-dual-spin"></span> : <span>Créer mon compte</span>}
                 </button>
+
+                <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "4px 0" }}>
+                  <div style={{ flex: 1, height: 1, background: "var(--line, #E2E8F0)" }} />
+                  <span style={{ fontSize: 11.5, fontWeight: 600, color: "#64748B", textTransform: "uppercase" }}>ou</span>
+                  <div style={{ flex: 1, height: 1, background: "var(--line, #E2E8F0)" }} />
+                </div>
+
+                <div style={{ display: "flex", justifyContent: "center", minHeight: 42 }}>
+                  <div ref={googleSignUpRef} />
+                </div>
 
                 <p className="bs-dual-m-switch">
                   Vous avez déjà un compte ?{" "}
@@ -1122,9 +1210,19 @@ export default function Login({ defaultMode }) {
                 Mot de passe oublié ?
               </button>
 
-              <button className="bs-dual-btn" type="submit" disabled={loginLoading}>
+              <button className="bs-dual-btn" type="submit" disabled={loginLoading || googleLoading}>
                 {loginLoading ? <span className="bs-dual-spin"></span> : <span>Se connecter</span>}
               </button>
+
+              <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "4px 0" }}>
+                <div style={{ flex: 1, height: 1, background: "var(--line, #E2E8F0)" }} />
+                <span style={{ fontSize: 11.5, fontWeight: 600, color: "#64748B", textTransform: "uppercase" }}>ou</span>
+                <div style={{ flex: 1, height: 1, background: "var(--line, #E2E8F0)" }} />
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "center", minHeight: 42 }}>
+                <div ref={googleSignInRef} />
+              </div>
 
               <p className="bs-dual-m-switch">
                 Pas encore de compte client ?{" "}

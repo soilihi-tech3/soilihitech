@@ -472,6 +472,77 @@ router.post("/login", async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// Connexion / Inscription directe via Google Identity Services (ID Token)
+router.post("/google", async (req, res, next) => {
+  try {
+    const { credential } = req.body;
+    if (!credential) {
+      return res.status(400).json({ message: "Jeton Google manquant." });
+    }
+
+    const expectedClientId = (
+      process.env.GOOGLE_CLIENT_ID ||
+      "496829118154-ifg5amooc56vptf4oorlfs3u77t51rem.apps.googleusercontent.com"
+    ).trim();
+
+    const verifyRes = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`,
+      { signal: AbortSignal.timeout(10000) }
+    );
+    const payload = await verifyRes.json().catch(() => ({}));
+
+    if (!verifyRes.ok || !payload.email) {
+      return res.status(401).json({ message: "Jeton Google invalide ou expiré. Veuillez réessayer." });
+    }
+
+    if (payload.aud !== expectedClientId) {
+      return res.status(401).json({ message: "Client ID Google non autorisé." });
+    }
+
+    if (payload.email_verified !== "true" && payload.email_verified !== true) {
+      return res.status(401).json({ message: "Votre adresse e-mail Google n'est pas vérifiée." });
+    }
+
+    const cleanEmail = String(payload.email).trim().toLowerCase();
+    const googleName = String(payload.name || payload.given_name || cleanEmail.split("@")[0]).trim();
+
+    let user = await User.findOne({ where: { email: cleanEmail } });
+
+    if (!user) {
+      const randomPassHash = await bcrypt.hash(crypto.randomBytes(24).toString("hex"), 10);
+      user = await User.create({
+        nom: googleName,
+        email: cleanEmail,
+        telephone: "",
+        motDePasseHash: randomPassHash,
+        role: "client",
+        boutiqueId: req.boutique?.id || null,
+        isEmailVerified: true,
+        isActive: true
+      });
+    } else {
+      if (user.isActive === false) {
+        return res.status(403).json({ message: "Votre compte a été désactivé. Contactez l'administrateur." });
+      }
+      if (!user.isEmailVerified) {
+        user.isEmailVerified = true;
+      }
+      if (user.failedLoginAttempts > 0 || user.lockReason || user.lockedAt) {
+        user.failedLoginAttempts = 0;
+        user.lockedAt = null;
+        user.lockReason = null;
+      }
+      await user.save();
+    }
+
+    const token = signToken({ id: user.id, role: user.role });
+    res.json({ token, user: publicUser(user) });
+  } catch (err) {
+    console.error("❌ [GOOGLE AUTH ERROR]:", err.message);
+    next(err);
+  }
+});
+
 router.get("/me", authenticate, (req, res) => {
   res.json({ user: publicUser(req.user) });
 });
