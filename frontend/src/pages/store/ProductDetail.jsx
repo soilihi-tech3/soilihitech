@@ -239,6 +239,11 @@ export default function ProductDetail() {
   }
 
   const sliderRef = useRef(null);
+  const recentSliderRef = useRef(null);
+  const scrollRecentSlider = (dir) => {
+    if (!recentSliderRef.current) return;
+    recentSliderRef.current.scrollBy({ left: dir === "left" ? -320 : 320, behavior: "smooth" });
+  };
 
   function load() {
     api.get(`/store/${SLUG}/products/${id}`).then((res) => {
@@ -1364,7 +1369,7 @@ export default function ProductDetail() {
         </div>
       )}
 
-      {/* DERNIERS PRODUITS VUS (4 affichés + Voir tout) */}
+      {/* DERNIERS PRODUITS VUS (1 seule rangée horizontale défilante, max 20 + Voir tout) */}
       {otherRecentlyViewed.length > 0 && (
         <div style={{ marginTop: 48, paddingTop: 36, borderTop: "1px solid var(--line)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, flexWrap: "wrap", gap: 10 }}>
@@ -1380,36 +1385,73 @@ export default function ProductDetail() {
               </h2>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowAllRecentModal(true)}
-              style={{
-                background: "#fff",
-                border: "1.5px solid var(--line)",
-                color: "var(--forest-dark)",
-                borderRadius: 10,
-                padding: "8px 16px",
-                fontSize: 13,
-                fontWeight: 700,
-                cursor: "pointer",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-                boxShadow: "0 2px 6px rgba(0,0,0,0.04)"
-              }}
-            >
-              Voir tout ({otherRecentlyViewed.length})
-              <ChevronRight size={15} />
-            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <button
+                type="button"
+                onClick={() => scrollRecentSlider("left")}
+                aria-label="Défiler à gauche"
+                style={{
+                  width: 36, height: 36, borderRadius: "50%",
+                  background: "#fff", border: "1px solid var(--line)",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  cursor: "pointer", boxShadow: "0 2px 6px rgba(0,0,0,0.06)"
+                }}
+              >
+                <ChevronLeft size={18} color="var(--forest-dark)" />
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollRecentSlider("right")}
+                aria-label="Défiler à droite"
+                style={{
+                  width: 36, height: 36, borderRadius: "50%",
+                  background: "#fff", border: "1px solid var(--line)",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  cursor: "pointer", boxShadow: "0 2px 6px rgba(0,0,0,0.06)"
+                }}
+              >
+                <ChevronRight size={18} color="var(--forest-dark)" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAllRecentModal(true)}
+                style={{
+                  background: "#fff",
+                  border: "1.5px solid var(--line)",
+                  color: "var(--forest-dark)",
+                  borderRadius: 10,
+                  padding: "7px 14px",
+                  fontSize: 13,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  boxShadow: "0 2px 6px rgba(0,0,0,0.04)"
+                }}
+              >
+                Voir tout ({otherRecentlyViewed.length})
+                <ChevronRight size={15} />
+              </button>
+            </div>
           </div>
 
-          <div style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))",
-            gap: 16
-          }}>
-            {otherRecentlyViewed.slice(0, 4).map(p => (
-              <div key={p.id}>
+          <div
+            ref={recentSliderRef}
+            style={{
+              display: "flex",
+              gap: 16,
+              overflowX: "auto",
+              scrollSnapType: "x mandatory",
+              scrollBehavior: "smooth",
+              paddingBottom: 16,
+              WebkitOverflowScrolling: "touch",
+              scrollbarWidth: "none",
+              msOverflowStyle: "none"
+            }}
+          >
+            {otherRecentlyViewed.slice(0, 20).map(p => (
+              <div key={p.id} style={{ flex: "0 0 240px", minWidth: 240, scrollSnapAlign: "start" }}>
                 <ProductCard product={p} />
               </div>
             ))}

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Heart, Trash2, Search, X, Sparkles, Smartphone, Zap, Shield, Headphones, BatteryCharging } from "lucide-react";
 import api, { SLUG } from "../../api";
@@ -23,6 +23,7 @@ export default function Catalogue() {
 
   // Local state for instant live search input
   const [searchInput, setSearchInput] = useState(search);
+  const loadMoreRef = useRef(null);
 
   useEffect(() => {
     setSearchInput(search);
@@ -238,6 +239,24 @@ export default function Catalogue() {
     // Sinon, retourner les articles les plus populaires / bien notés
     return allFallbackProducts.slice(0, 6);
   }, [displayedProducts.length, allFallbackProducts, smartAnalysis, products]);
+
+  // Défilement infini automatique (Infinite Scroll) : charge +20 produits dès qu'on approche du bas
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (!sentinel || displayedProducts.length <= visibleCount) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleCount((prev) => Math.min(prev + 20, displayedProducts.length));
+        }
+      },
+      { rootMargin: "350px 0px" }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [displayedProducts.length, visibleCount]);
 
   // Déterminer les marques pertinentes pour la catégorie ou sélection actuelle
   const relevantMarques = useMemo(() => {
@@ -828,28 +847,20 @@ export default function Catalogue() {
               </div>
 
               {displayedProducts.length > visibleCount && (
-                <div style={{ textAlign: "center", marginTop: 28, marginBottom: 20 }}>
-                  <button
-                    type="button"
-                    onClick={() => setVisibleCount((prev) => prev + 20)}
-                    style={{
-                      background: "#0F172A",
-                      color: "#fff",
-                      border: "none",
-                      padding: "12px 28px",
-                      borderRadius: 14,
-                      fontWeight: 700,
-                      fontSize: 14,
-                      cursor: "pointer",
-                      boxShadow: "0 4px 14px rgba(15,23,42,0.15)",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 8,
-                      transition: "all 0.15s"
-                    }}
-                  >
-                    Charger plus de produits (+20) — {Math.min(visibleCount, displayedProducts.length)} sur {displayedProducts.length}
-                  </button>
+                <div
+                  ref={loadMoreRef}
+                  style={{
+                    height: 48,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    marginTop: 16,
+                    color: "var(--muted)",
+                    fontSize: 12.5,
+                    fontWeight: 600
+                  }}
+                >
+                  Chargement des produits suivants...
                 </div>
               )}
             </>
