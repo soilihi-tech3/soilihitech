@@ -13,6 +13,7 @@ import { SkeletonPOSGrid } from "../../components/Skeleton.jsx";
 import ReceiptModal from "../../components/ReceiptModal.jsx";
 import { saveCache, getCache, enqueueAction, saveOfflineSale } from "../../utils/offlineStorage.js";
 import { useOffline } from "../../context/OfflineContext.jsx";
+import { smartSearchProducts } from "../../utils/smartSearch.js";
 
 function parseJsonSafe(raw) {
   if (!raw) return [];
@@ -379,15 +380,13 @@ export default function VenteDirecte() {
     return Array.from(map.values()).sort((a, b) => b.count - a.count || a.nom.localeCompare(b.nom));
   }, [categories, products]);
 
-  const filteredProducts = products.filter(p => {
-    const q = search.trim().toLowerCase();
+  const categoryFilteredProducts = products.filter(p => {
     const prodCat = (p.category?.nom || p.Category?.nom || p.famille || "").toLowerCase();
-
-    const matchSearch = !q || p.nom.toLowerCase().includes(q) || prodCat.includes(q);
-    const matchCategory = !selectedCategory || prodCat === selectedCategory.toLowerCase() || String(p.categoryId) === String(selectedCategory);
-
-    return matchSearch && matchCategory;
+    return !selectedCategory || prodCat === selectedCategory.toLowerCase() || String(p.categoryId) === String(selectedCategory);
   });
+  const filteredProducts = search.trim()
+    ? smartSearchProducts(categoryFilteredProducts, search)
+    : categoryFilteredProducts;
 
   const displayedProducts = filteredProducts.slice(0, visibleLimit);
 

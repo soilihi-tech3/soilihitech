@@ -8,6 +8,7 @@ import { useCart } from "../../context/CartContext.jsx";
 import { useData } from "../../context/DataContext.jsx";
 import { subscribeRealtime } from "../../utils/realtime.js";
 import { Skel } from "../../components/Skeleton.jsx";
+import { smartSearchProducts } from "../../utils/smartSearch.js";
 
 export default function Catalogue() {
   const [params, setParams] = useSearchParams();
@@ -107,7 +108,8 @@ export default function Catalogue() {
   }
 
   function loadProducts(force = false) {
-    const ck = `products:${SLUG}:${categoryId}:${famille}:${search}::${marqueId}`;
+    // On ne passe pas "search" au SQL LIKE rigide du backend : on récupère le catalogue et on applique smartSearchProducts localement
+    const ck = `products:${SLUG}:${categoryId}:${famille}:::${marqueId}`;
     if (!force && !isStale(ck)) {
       const cached = getData(ck);
       if (cached && Array.isArray(cached) && cached.length > 0) {
@@ -122,7 +124,6 @@ export default function Catalogue() {
     const query = {};
     if (categoryId) query.categoryId = categoryId;
     if (famille) query.famille = famille;
-    if (search) query.search = search;
     if (marqueId) query.marqueId = marqueId;
     
     api.get(`/store/${SLUG}/products`, { params: query })
@@ -130,7 +131,7 @@ export default function Catalogue() {
         const list = Array.isArray(res.data) ? res.data : (res.data?.items || []);
         setData(ck, list, 120000);
         setProducts(list);
-        if (!categoryId && !famille && !search && !marqueId) {
+        if (!categoryId && !famille && !marqueId) {
           try { localStorage.setItem(`cached_products_${SLUG}`, JSON.stringify(list)); } catch(e) {}
           setAllFallbackProducts(list);
         }
@@ -142,7 +143,7 @@ export default function Catalogue() {
   useEffect(() => {
     loadCategories();
     loadProducts();
-  }, [categoryId, famille, search, marqueId]);
+  }, [categoryId, famille, marqueId]);
 
   // Real-time synchronization
   useEffect(() => {
@@ -180,6 +181,9 @@ export default function Catalogue() {
         pNom.includes(fClean)
       );
     });
+  }
+  if (search && search.trim()) {
+    displayedProducts = smartSearchProducts(displayedProducts, search);
   }
 
   // ── DÉTECTION INTELLIGENTE ET RECOMMANDATIONS EN CAS D'ÉCHEC DE RECHERCHE ──

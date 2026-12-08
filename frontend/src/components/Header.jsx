@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
-import { ShoppingCart, Search, User, LogOut, Store, X, Home, Grid, Package, Shield, Menu, ChevronDown, Info, Heart, Sun, Moon, Smartphone, MoreHorizontal, Zap, ClipboardList } from "lucide-react";
+import { ShoppingCart, Search, User, LogOut, Store, X, Home, Grid, Package, Shield, Menu, ChevronDown, Info, Heart, Sun, Moon, Smartphone, MoreHorizontal, Zap, ClipboardList, LayoutDashboard } from "lucide-react";
+import { smartSearchProducts } from "../utils/smartSearch.js";
 
 import { useCart } from "../context/CartContext.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
@@ -104,13 +105,7 @@ export default function Header({ setCartOpen: setCartOpenProp }) {
 
     const q = stripAccents(qRaw);
 
-    const filtered = allProducts.filter(p => {
-      const nom = stripAccents(p.nom);
-      const marque = stripAccents(p.marque?.nom || p.Marque?.nom);
-      const cat = stripAccents(p.Category?.nom);
-      const fam = stripAccents(p.Category?.famille || p.famille);
-      return nom.includes(q) || marque.includes(q) || cat.includes(q) || fam.includes(q);
-    }).slice(0, 6);
+    const filtered = smartSearchProducts(allProducts, qRaw).slice(0, 12);
 
     setResults(filtered);
 
@@ -1119,10 +1114,20 @@ export default function Header({ setCartOpen: setCartOpenProp }) {
         </button>
 
         {user ? (
-          <Link to="/mes-commandes" className={`bs-mobile-nav-item ${location.pathname === "/mes-commandes" ? "active" : ""}`}>
-            <Package size={20} />
-            <span>Commandes</span>
-          </Link>
+          (user.role === "admin" || user.role === "employe" || user.role === "super_admin" || user.role === "superadmin") ? (
+            <Link
+              to={(user.role === "super_admin" || user.role === "superadmin") ? "/super-admin" : "/admin"}
+              className={`bs-mobile-nav-item ${location.pathname.startsWith("/admin") || location.pathname.startsWith("/super-admin") ? "active" : ""}`}
+            >
+              <LayoutDashboard size={20} />
+              <span>Dashboard</span>
+            </Link>
+          ) : (
+            <Link to="/mes-commandes" className={`bs-mobile-nav-item ${location.pathname === "/mes-commandes" ? "active" : ""}`}>
+              <Package size={20} />
+              <span>Commandes</span>
+            </Link>
+          )
         ) : (
           <Link to="/connexion" className={`bs-mobile-nav-item ${location.pathname === "/connexion" ? "active" : ""}`}>
             <User size={20} />
