@@ -5,6 +5,17 @@ const { renderTemplate } = require("../utils/templateEngine");
 const { EmailLog } = require("../models");
 const { getCache, setCache } = require("../config/cache");
 
+function getPublicFrontendUrl(candidate = "") {
+  const clean = (u) => String(u || "").trim().replace(/\/+$/, "");
+  const envUrl = clean(process.env.FRONTEND_URL);
+  const candUrl = clean(candidate);
+  const isProdUrl = (u) => u && /^https?:\/\//i.test(u) && !u.includes("localhost") && !u.includes("127.0.0.1") && !u.includes("electro.vercel.app");
+
+  if (isProdUrl(candUrl)) return candUrl;
+  if (isProdUrl(envUrl)) return envUrl;
+  return "https://economestore.com";
+}
+
 // Singleton client Brevo
 let brevoClientInstance = null;
 function getBrevoClient() {
@@ -203,7 +214,7 @@ async function envoyerConfirmationCommande(email, commande, boutiqueNom = "EasyM
     const totalValue = plainOrder.total !== undefined ? Number(plainOrder.total) : ((Number(plainOrder.sousTotal) || 0) + (Number(plainOrder.fraisLivraison) || 0));
     const totalFormatted = totalValue.toLocaleString('fr-FR');
     
-    const baseUrl = process.env.FRONTEND_URL || "http://localhost:5173";
+    const baseUrl = getPublicFrontendUrl();
     const suiviUrl = rawId ? `${baseUrl}/mes-commandes?orderId=${rawId}` : `${baseUrl}/mes-commandes`;
 
     const isRecharge = plainOrder.typeVente === 'recharge_mobile' || (plainOrder.notes && plainOrder.notes.includes("recharge_mobile"));
@@ -289,7 +300,7 @@ async function envoyerNotificationAdminNouvelleCommande(adminEmail, commande, bo
       : "Paiement à la livraison / retrait";
     const paymentStatusDisplay = isPaid ? '<strong style="color: #059669;">✅ DÉJÀ PAYÉ</strong>' : '<strong style="color: #D97706;">⏳ EN ATTENTE DE PAIEMENT (À encaisser)</strong>';
 
-    const originUrl = baseUrl || process.env.FRONTEND_URL || "https://economestore.com";
+    const originUrl = getPublicFrontendUrl(baseUrl);
     const adminUrl = `${originUrl}/admin/commandes`;
 
     const isRecharge = plainOrder.typeVente === 'recharge_mobile' || (plainOrder.notes && plainOrder.notes.includes("recharge_mobile"));
@@ -365,7 +376,7 @@ async function envoyerChangementStatut(email, commande, ancienStatut, nouveauSta
     const statusTitle = statusLabels[nouveauStatut] || nouveauStatut;
     const clientNom = plainOrder.client?.nom || plainOrder.nomClient || "Cher Client";
 
-    const baseUrl = process.env.FRONTEND_URL || "https://economestore.com";
+    const baseUrl = getPublicFrontendUrl();
     const suiviUrl = rawId ? `${baseUrl}/mes-commandes?orderId=${rawId}` : `${baseUrl}/mes-commandes`;
 
     let html = "";
@@ -435,7 +446,7 @@ async function envoyerResetMotDePasse(email, resetUrl, nomUtilisateur = "Client"
 async function envoyerEmailCreationCompte(email, nomUtilisateur, identifiant, telephone, tempPassword, role, boutiqueNom = "EasyMarket") {
   try {
     const roleLabel = role === "admin" ? "Administrateur" : "Employé";
-    const baseUrl = process.env.FRONTEND_URL || "http://localhost:5173";
+    const baseUrl = getPublicFrontendUrl();
     const connUrl = `${baseUrl}/connexion`;
 
     const html = `
