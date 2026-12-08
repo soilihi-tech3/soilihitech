@@ -87,7 +87,9 @@ export default function Login({ defaultMode }) {
   // Token de réinitialisation dans l'URL (?resetToken=...)
   const resetToken = params.get("resetToken");
   const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
   const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmNewPassword, setShowConfirmNewPassword] = useState(false);
   const [resetLoading, setResetLoading] = useState(false);
   const [resetSucces, setResetSucces] = useState("");
   const [resetErreur, setResetErreur] = useState("");
@@ -348,10 +350,20 @@ export default function Login({ defaultMode }) {
     e.preventDefault();
     setResetErreur("");
     setResetSucces("");
+    if (!newPassword || newPassword.trim().length < 6) {
+      setResetErreur("Le nouveau mot de passe doit contenir au moins 6 caractères.");
+      return;
+    }
+    if (newPassword.trim() !== confirmNewPassword.trim()) {
+      setResetErreur("Les deux mots de passe ne correspondent pas.");
+      return;
+    }
     setResetLoading(true);
     try {
-      const res = await api.post("/auth/reset-password", { token: resetToken, nouveauMotDePasse: newPassword });
+      const res = await api.post("/auth/reset-password", { token: resetToken, nouveauMotDePasse: newPassword.trim() });
       setResetSucces(res.data?.message || "Mot de passe réinitialisé avec succès !");
+      setNewPassword("");
+      setConfirmNewPassword("");
       setTimeout(() => {
         setForgotModalOpen(false);
         navigate("/connexion");
@@ -1369,12 +1381,12 @@ export default function Login({ defaultMode }) {
                   <input
                     type={showNewPassword ? "text" : "password"}
                     placeholder=" "
-                    minLength={8}
+                    minLength={6}
                     required
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                   />
-                  <label>Nouveau mot de passe (8 car. min.)</label>
+                  <label>Nouveau mot de passe (6 car. min.)</label>
                   <span className="bs-dual-ic"><Lock size={18} /></span>
                   <button
                     type="button"
@@ -1382,6 +1394,26 @@ export default function Login({ defaultMode }) {
                     onClick={() => setShowNewPassword(!showNewPassword)}
                   >
                     {showNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
+
+                <div className="bs-dual-fl">
+                  <input
+                    type={showConfirmNewPassword ? "text" : "password"}
+                    placeholder=" "
+                    minLength={6}
+                    required
+                    value={confirmNewPassword}
+                    onChange={(e) => setConfirmNewPassword(e.target.value)}
+                  />
+                  <label>Confirmer le nouveau mot de passe</label>
+                  <span className="bs-dual-ic"><Lock size={18} /></span>
+                  <button
+                    type="button"
+                    className="bs-dual-eye"
+                    onClick={() => setShowConfirmNewPassword(!showConfirmNewPassword)}
+                  >
+                    {showConfirmNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
                 </div>
 

@@ -294,6 +294,9 @@ router.post("/resend-otp", resendOtpLimiter, async (req, res, next) => {
 });
 
 // Demande de réinitialisation de mot de passe (Envoi d'e-mail avec lien)
+// Stockage mémoire de secours pour les liens de réinitialisation de mot de passe (valables 30 min)
+const resetTokensMemory = new Map();
+
 router.post("/forgot-password", async (req, res, next) => {
 
   try {
@@ -310,18 +313,34 @@ router.post("/forgot-password", async (req, res, next) => {
       return res.json({ message: "Si cette adresse e-mail est associée à un compte, un lien de réinitialisation vous a été envoyé." });
     }
 
+    if (user.statut === "suspendu") {
+      return res.status(403).json({
+        message: "Votre compte a été désactivé. Veuillez contacter le Super Administrateur pour le réactiver."
+      });
+    }
+
     // Génération d'un token aléatoire de 64 caractères
     const resetToken = crypto.randomBytes(32).toString("hex");
 
-    // Stockage dans Redis avec un TTL de 15 minutes (900s)
-    await setCache(`reset_token:${resetToken}`, user.id, 900);
+    // Stockage dans Redis + mémoire locale (TTL 30 minutes = 1800s)
+    await setCache(`reset_token:${resetToken}`, user.id, 1800).catch(() => {});
+    resetTokensMemory.set(resetToken, { userId: user.id, expiresAt: Date.now() + 30 * 60 * 1000 });
 
-    const baseUrl = req.headers.origin || process.env.FRONTEND_URL || "http://localhost:5173";
+    const reqOrigin = req.headers.origin && !req.headers.origin.includes("localhost") && !req.headers.origin.includes("127.0.0.1")
+      ? req.headers.origin.replace(/\/+$/, "")
+      : null;
+    const envUrl = process.env.FRONTEND_URL && !process.env.FRONTEND_URL.includes("localhost") && !process.env.FRONTEND_URL.includes("electro.vercel.app")
+      ? process.env.FRONTEND_URL.replace(/\/+$/, "")
+      : null;
+    const baseUrl = reqOrigin || envUrl || "https://economestore.com";
     const resetUrl = `${baseUrl}/connexion?resetToken=${resetToken}`;
 
-    envoyerResetMotDePasse(user.email, resetUrl, user.nom).catch(err => console.error("⚠️ Email reset non envoyé:", err.message));
+    const sent = await envoyerResetMotDePasse(user.email, resetUrl, user.nom);
+    if (!sent) {
+      return res.status(500).json({ message: "Impossible d'envoyer l'e-mail de réinitialisation pour le moment. Veuillez réessayer." });
+    }
 
-    res.json({ message: "Un e-mail contenant le lien de réinitialisation de votre mot de passe vous a été envoyé !" });
+    res.json({ message: "Un e-mail contenant le lien de réinitialisation de votre mot de passe vous a été envoyé ! Cliquez sur le lien reçu dans votre boîte mail." });
   } catch (err) { next(err); }
 });
 
@@ -340,9 +359,18 @@ router.post("/reset-password", async (req, res, next) => {
       return res.status(400).json({ message: "Le mot de passe doit contenir au moins 6 caractères." });
     }
 
-    const userId = await getCache(`reset_token:${cleanToken}`);
+    let userId = await getCache(`reset_token:${cleanToken}`).catch(() => null);
+    if (!userId && resetTokensMemory.has(cleanToken)) {
+      const memEntry = resetTokensMemory.get(cleanToken);
+      if (memEntry && memEntry.expiresAt > Date.now()) {
+        userId = memEntry.userId;
+      } else {
+        resetTokensMemory.delete(cleanToken);
+      }
+    }
+
     if (!userId) {
-      return res.status(400).json({ message: "Le lien de réinitialisation est invalide ou a expiré (validité : 15 minutes)." });
+      return res.status(400).json({ message: "Le lien de réinitialisation est invalide ou a expiré (validité : 30 minutes)." });
     }
 
     const user = await User.findByPk(userId);
@@ -352,10 +380,14 @@ router.post("/reset-password", async (req, res, next) => {
 
     user.motDePasseHash = await bcrypt.hash(cleanPass, 10);
     user.mustChangePassword = false;
+    user.failedLoginAttempts = 0;
+    user.lockedAt = null;
+    user.lockReason = null;
     await user.save();
 
-    // Suppression du token Redis après utilisation unique
-    await delCache(`reset_token:${cleanToken}`);
+    // Suppression du token après utilisation unique
+    await delCache(`reset_token:${cleanToken}`).catch(() => {});
+    resetTokensMemory.delete(cleanToken);
 
     res.json({ success: true, message: "Votre mot de passe a été réinitialisé avec succès ! Vous pouvez maintenant vous connecter." });
   } catch (err) { next(err); }
@@ -400,13 +432,10 @@ router.post("/login", async (req, res, next) => {
     if (!user) return res.status(401).json({ message: "Identifiants ou mot de passe incorrects." });
 
     // Si le compte est déjà suspendu / désactivé
-    if (user.statut === "suspendu") {
-      const contactWho = user.role === "admin"
-        ? "le Super Administrateur de la plateforme"
-        : "l'Administrateur de votre boutique";
+    if (user.statut === "suspendu" || user.isActive === false) {
       const reasonMsg = user.lockReason === "5_tentatives_mdp"
-        ? `Votre compte a été automatiquement désactivé après 5 tentatives de mot de passe incorrectes. Veuillez contacter ${contactWho} pour réactiver votre compte.`
-        : `Votre compte est actuellement désactivé. Veuillez contacter ${contactWho} pour le réactiver.`;
+        ? "Votre compte a été automatiquement désactivé après 5 tentatives de mot de passe incorrectes. Veuillez contacter le Super Administrateur pour réactiver votre compte."
+        : "Votre compte a été désactivé. Veuillez contacter le Super Administrateur pour le réactiver.";
       return res.status(403).json({
         message: reasonMsg,
         lockedByAttempts: user.lockReason === "5_tentatives_mdp",
@@ -521,8 +550,8 @@ router.post("/google", async (req, res, next) => {
         isActive: true
       });
     } else {
-      if (user.isActive === false) {
-        return res.status(403).json({ message: "Votre compte a été désactivé. Contactez l'administrateur." });
+      if (user.statut === "suspendu" || user.isActive === false) {
+        return res.status(403).json({ message: "Votre compte a été désactivé. Veuillez contacter le Super Administrateur pour le réactiver." });
       }
       if (!user.isEmailVerified) {
         user.isEmailVerified = true;

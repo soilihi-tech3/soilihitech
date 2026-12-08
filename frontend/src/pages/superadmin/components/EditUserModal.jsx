@@ -1,8 +1,29 @@
-import React from "react";
-import { X, Pencil, KeyRound, Building2, Lock, Unlock } from "lucide-react";
+import React, { useState } from "react";
+import { X, Pencil, KeyRound, Building2, Lock, Unlock, Eye, EyeOff, Mail } from "lucide-react";
 
 export default function EditUserModal({ form, setForm, boutiques = [], onSubmit, onClose }) {
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+
   if (!form) return null;
+
+  function handleSaveClick() {
+    const newPass = (form.motDePasse || "").trim();
+    if (newPass) {
+      if (newPass.length < 6) {
+        setPasswordError("Le nouveau mot de passe doit contenir au moins 6 caractères.");
+        return;
+      }
+      if (newPass !== confirmPassword.trim()) {
+        setPasswordError("Les deux mots de passe ne correspondent pas.");
+        return;
+      }
+    }
+    setPasswordError("");
+    onSubmit();
+  }
 
   const isLocked5Attempts = form.statut === "suspendu" && (form.lockReason === "5_tentatives_mdp" || Number(form.failedLoginAttempts) >= 5);
 
@@ -218,18 +239,82 @@ export default function EditUserModal({ form, setForm, boutiques = [], onSubmit,
 
           <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "4px 0" }} />
 
-          <div>
-            <label style={{ fontSize: 12, fontWeight: 700, color: "var(--forest-dark)", marginBottom: 6, display: "flex", alignItems: "center", gap: 6 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <label style={{ fontSize: 12, fontWeight: 700, color: "var(--forest-dark)", display: "flex", alignItems: "center", gap: 6 }}>
               <KeyRound size={15} />
               <span>Réinitialiser le Mot de Passe (Optionnel)</span>
             </label>
-            <input
-              type="password"
-              placeholder="Laisser vide si inchangé"
-              value={form.motDePasse || ""}
-              onChange={(e) => setForm({ ...form, motDePasse: e.target.value })}
-              style={{ width: "100%", padding: "10px 14px", borderRadius: 10, border: "1px solid var(--border)", fontSize: 14, outline: "none" }}
-            />
+
+            <div style={{ position: "relative" }}>
+              <input
+                type={showPassword ? "text" : "password"}
+                placeholder="Nouveau mot de passe (laisser vide si inchangé)"
+                value={form.motDePasse || ""}
+                onChange={(e) => {
+                  setForm({ ...form, motDePasse: e.target.value });
+                  if (passwordError) setPasswordError("");
+                }}
+                style={{ width: "100%", padding: "10px 42px 10px 14px", borderRadius: 10, border: "1px solid var(--border)", fontSize: 14, outline: "none", boxSizing: "border-box" }}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(prev => !prev)}
+                aria-label={showPassword ? "Masquer" : "Afficher"}
+                style={{
+                  position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)",
+                  background: "none", border: "none", cursor: "pointer", color: "#64748B",
+                  display: "flex", alignItems: "center", padding: 4
+                }}
+              >
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
+
+            {(form.motDePasse || "").trim().length > 0 && (
+              <>
+                <div style={{ position: "relative" }}>
+                  <input
+                    type={showConfirmPassword ? "text" : "password"}
+                    placeholder="Confirmer le nouveau mot de passe"
+                    value={confirmPassword}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      if (passwordError) setPasswordError("");
+                    }}
+                    style={{
+                      width: "100%", padding: "10px 42px 10px 14px", borderRadius: 10,
+                      border: passwordError ? "1.5px solid #DC2626" : "1px solid var(--border)",
+                      fontSize: 14, outline: "none", boxSizing: "border-box"
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword(prev => !prev)}
+                    aria-label={showConfirmPassword ? "Masquer" : "Afficher"}
+                    style={{
+                      position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)",
+                      background: "none", border: "none", cursor: "pointer", color: "#64748B",
+                      display: "flex", alignItems: "center", padding: 4
+                    }}
+                  >
+                    {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
+
+                {form.email && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#1D4ED8", background: "#EFF6FF", padding: "8px 10px", borderRadius: 8, border: "1px solid #BFDBFE" }}>
+                    <Mail size={14} />
+                    <span>Le nouveau mot de passe sera envoyé automatiquement par e-mail à <strong>{form.email}</strong>.</span>
+                  </div>
+                )}
+              </>
+            )}
+
+            {passwordError && (
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: "#DC2626", background: "#FEF2F2", padding: "8px 10px", borderRadius: 8, border: "1px solid #FECACA" }}>
+                {passwordError}
+              </div>
+            )}
           </div>
         </div>
 
@@ -238,7 +323,7 @@ export default function EditUserModal({ form, setForm, boutiques = [], onSubmit,
           <button onClick={onClose} style={{ padding: "10px 18px", borderRadius: 10, border: "1px solid var(--border)", background: "#fff", fontWeight: 600, cursor: "pointer" }}>
             Annuler
           </button>
-          <button onClick={onSubmit} style={{ padding: "10px 20px", borderRadius: 10, border: "none", background: "var(--forest-dark)", color: "#fff", fontWeight: 700, cursor: "pointer" }}>
+          <button onClick={handleSaveClick} style={{ padding: "10px 20px", borderRadius: 10, border: "none", background: "var(--forest-dark)", color: "#fff", fontWeight: 700, cursor: "pointer" }}>
             Enregistrer les modifications
           </button>
         </div>

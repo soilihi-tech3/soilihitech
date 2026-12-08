@@ -428,16 +428,82 @@ async function envoyerChangementStatut(email, commande, ancienStatut, nouveauSta
  */
 async function envoyerResetMotDePasse(email, resetUrl, nomUtilisateur = "Client") {
   try {
-    const html = renderTemplate("reset-password.html", {
-      nom: nomUtilisateur || "Client",
-      resetUrl,
-      appName: (process.env.BREVO_SENDER_NAME || "ECONOME STORE").trim().replace(/^["']|["']$/g, "")
-    });
+    const appName = (process.env.BREVO_SENDER_NAME || "ECONOME STORE").trim().replace(/^["']|["']$/g, "");
+    let html = "";
+    try {
+      html = renderTemplate("reset-password.html", {
+        nom: nomUtilisateur || "Client",
+        resetUrl,
+        appName
+      });
+    } catch (_) {
+      html = "";
+    }
+    if (!html || !html.trim()) {
+      html = `
+        <div style="font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; background: #f8fafc; border-radius: 16px;">
+          <div style="background: #1D4ED8; padding: 20px; border-radius: 12px; text-align: center; color: #ffffff; margin-bottom: 20px;">
+            <h2 style="margin: 0; font-size: 20px;">Réinitialisation de votre mot de passe</h2>
+            <p style="margin: 6px 0 0; opacity: 0.9; font-size: 14px;">${appName}</p>
+          </div>
+          <div style="background: #ffffff; padding: 24px; border-radius: 12px; border: 1px solid #e2e8f0;">
+            <p style="font-size: 15px; color: #1e293b; margin-top: 0;">Bonjour <strong>${nomUtilisateur || "Client"}</strong>,</p>
+            <p style="font-size: 14px; color: #334155; line-height: 1.6;">
+              Cliquez sur le bouton ci-dessous pour choisir votre nouveau mot de passe en toute sécurité (lien valable 30 minutes) :
+            </p>
+            <div style="text-align: center; margin: 24px 0;">
+              <a href="${resetUrl}" style="background: #2563EB; color: #ffffff; text-decoration: none; padding: 13px 26px; border-radius: 30px; font-weight: bold; font-size: 14px; display: inline-block;">Réinitialiser mon mot de passe</a>
+            </div>
+            <p style="font-size: 12px; color: #64748B;">Si vous n'êtes pas à l'origine de cette demande, ignorez simplement cet e-mail.</p>
+          </div>
+        </div>
+      `;
+    }
 
-    const subject = `Réinitialisation de votre mot de passe — EasyMarket`;
+    const subject = `Réinitialisation de votre mot de passe — ${appName}`;
     return await sendEmailCore({ to: email, subject, html, type: "reset_password" });
   } catch (err) {
     console.error("❌ [EMAIL RESET PASSWORD ERROR]:", err.message);
+    return false;
+  }
+}
+
+/**
+ * 4b. Envoie le nouveau mot de passe défini par le Super Admin à l'utilisateur concerné
+ */
+async function envoyerEmailNouveauMotDePasse(email, nomUtilisateur, nouveauMotDePasse, role = "employe", boutiqueNom = "ECONOME STORE") {
+  try {
+    const appName = (process.env.BREVO_SENDER_NAME || boutiqueNom || "ECONOME STORE").trim().replace(/^["']|["']$/g, "");
+    const baseUrl = getPublicFrontendUrl();
+    const connUrl = `${baseUrl}/connexion`;
+    const roleLabel = role === "super_admin" ? "Super Administrateur" : role === "admin" ? "Administrateur" : role === "employe" ? "Employé" : "Client";
+
+    const html = `
+      <div style="font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; background: #f8fafc; border-radius: 16px;">
+        <div style="background: #163424; padding: 22px; border-radius: 12px; text-align: center; color: #ffffff; margin-bottom: 20px;">
+          <h2 style="margin: 0; font-size: 20px;">Votre mot de passe a été mis à jour</h2>
+          <p style="margin: 6px 0 0; opacity: 0.9; font-size: 14px;">${appName}</p>
+        </div>
+        <div style="background: #ffffff; padding: 24px; border-radius: 12px; border: 1px solid #e2e8f0;">
+          <p style="font-size: 15px; color: #1e293b; margin-top: 0;">Bonjour <strong>${nomUtilisateur || "Utilisateur"}</strong>,</p>
+          <p style="font-size: 14px; color: #334155; line-height: 1.6;">
+            Le Super Administrateur a mis à jour le mot de passe de votre compte <strong>${roleLabel}</strong>. Voici vos nouveaux identifiants de connexion :
+          </p>
+          <div style="background: #f1f5f9; padding: 16px; border-radius: 10px; margin: 18px 0; border-left: 4px solid #2563EB;">
+            <div style="font-size: 14px; color: #475569; margin-bottom: 6px;">E-mail : <strong style="color: #0F172A;">${email}</strong></div>
+            <div style="font-size: 14px; color: #475569;">Nouveau mot de passe : <strong style="color: #1D4ED8; font-size: 16px; letter-spacing: 0.5px;">${nouveauMotDePasse}</strong></div>
+          </div>
+          <div style="text-align: center; margin-top: 24px;">
+            <a href="${connUrl}" style="background: #2563EB; color: #ffffff; text-decoration: none; padding: 12px 26px; border-radius: 30px; font-weight: bold; font-size: 14px; display: inline-block;">Me connecter maintenant</a>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const subject = `Nouveau mot de passe de votre compte — ${appName}`;
+    return await sendEmailCore({ to: email, subject, html, type: "admin_password_reset" });
+  } catch (err) {
+    console.error("❌ [EMAIL NEW PASSWORD ERROR]:", err.message);
     return false;
   }
 }
@@ -539,6 +605,7 @@ module.exports = {
   envoyerNotificationAdminNouvelleCommande,
   envoyerChangementStatut,
   envoyerResetMotDePasse,
+  envoyerEmailNouveauMotDePasse,
   envoyerEmailCreationCompte,
   sendReloadlyLowBalanceAlert,
   sendEmailCore,

@@ -151,8 +151,11 @@ router.put("/users/:id", async (req, res, next) => {
       }
     }
 
+    let passwordChangedPlain = null;
     if (motDePasse && motDePasse.trim()) {
-      userToUpdate.motDePasseHash = await bcrypt.hash(motDePasse.trim(), 10);
+      passwordChangedPlain = motDePasse.trim();
+      userToUpdate.motDePasseHash = await bcrypt.hash(passwordChangedPlain, 10);
+      userToUpdate.mustChangePassword = false;
       userToUpdate.failedLoginAttempts = 0;
       userToUpdate.lockedAt = null;
       userToUpdate.lockReason = null;
@@ -162,7 +165,29 @@ router.put("/users/:id", async (req, res, next) => {
     }
     
     await userToUpdate.save();
-    res.json({ message: "Utilisateur mis à jour avec succès.", user: userToUpdate });
+
+    if (passwordChangedPlain && userToUpdate.email && String(userToUpdate.email).includes("@") && !String(userToUpdate.email).endsWith(".local")) {
+      const { envoyerEmailNouveauMotDePasse } = require("../services/emailService");
+      let boutiqueNom = "ECONOME STORE";
+      if (userToUpdate.boutiqueId) {
+        const b = await Boutique.findByPk(userToUpdate.boutiqueId).catch(() => null);
+        if (b?.nom) boutiqueNom = b.nom;
+      }
+      envoyerEmailNouveauMotDePasse(
+        userToUpdate.email,
+        userToUpdate.nom,
+        passwordChangedPlain,
+        userToUpdate.role,
+        boutiqueNom
+      ).catch((err) => console.error("⚠️ Erreur envoi email nouveau mot de passe:", err.message));
+    }
+
+    res.json({
+      message: passwordChangedPlain && userToUpdate.email
+        ? `Utilisateur mis à jour et nouveau mot de passe envoyé par e-mail à ${userToUpdate.email} !`
+        : "Utilisateur mis à jour avec succès.",
+      user: userToUpdate
+    });
   } catch (err) { next(err); }
 });
 
