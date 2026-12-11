@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { ChevronLeft, ChevronRight, ArrowRight, Star, CheckCircle, MessageCircle, X, ZoomIn, Truck, ShieldCheck, Sparkles, Leaf, Zap, Lock, Headphones } from "lucide-react";
 import api, { SLUG } from "../../api";
 import ProductCard from "../../components/ProductCard.jsx";
+import PromoBanner from "../../components/PromoBanner.jsx";
 import { subscribeRealtime } from "../../utils/realtime.js";
 import { useData } from "../../context/DataContext.jsx";
 
@@ -413,6 +414,13 @@ export default function Home() {
 
   return (
     <>
+      {/* 0. BANDEAU PROMOTIONNEL AVEC COMPTE À REBOURS DYNAMIQUE */}
+      {boutique?.promoBanner && (
+        <div className="bs-promo-banner-wrap">
+          <PromoBanner promoBanner={boutique.promoBanner} />
+        </div>
+      )}
+
       {/* 1. HERO BANNER - TECHHAVEN STYLE */}
       <div className="bs-hero-wrapper">
         <div className="bs-hero-banner">

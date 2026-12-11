@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { toast } from "react-hot-toast";
-import { Plus, Trash2, Image, Layers, LayoutGrid, Store, Phone, MapPin, Mail, Info, Save, CreditCard, ToggleLeft, ToggleRight, Banknote, Smartphone, Globe, Key, CheckCircle2, HelpCircle, Database, AlertTriangle } from "lucide-react";
+import { Plus, Trash2, Image, Layers, LayoutGrid, Store, Phone, MapPin, Mail, Info, Save, CreditCard, ToggleLeft, ToggleRight, Banknote, Smartphone, Globe, Key, CheckCircle2, HelpCircle, Database, AlertTriangle, Flame, Clock } from "lucide-react";
 import api from "../../api";
 import ImageUploader from "../../components/ImageUploader.jsx";
+import PromoBanner, { PROMO_THEMES, parsePromoBanner } from "../../components/PromoBanner.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { useCart } from "../../context/CartContext.jsx";
 import { setActiveCurrency, getBoutiqueCurrencies } from "../../utils/currency.js";
@@ -57,6 +58,18 @@ export default function AdminSettings({ defaultTab = "general" }) {
           unites: true, homeBanners: true, sideBanners: true, commandes: true
         };
       }
+
+      const parsedPromo = parsePromoBanner(data.promoBanner);
+      data.promoBanner = {
+        actif: false,
+        message: "🎉 Offres spéciales : Profitez de nos promotions exclusives !",
+        dateDebut: "",
+        dateFin: "",
+        boutonTexte: "EN SAVOIR PLUS",
+        boutonLien: "/catalogue",
+        couleur: "orange",
+        ...(parsedPromo && typeof parsedPromo === "object" ? parsedPromo : {})
+      };
 
       setBoutique(data);
     });
@@ -229,6 +242,19 @@ export default function AdminSettings({ defaultTab = "general" }) {
           }}
         >
           <CreditCard size={17} /> Modes de Paiement
+        </button>
+
+        <button
+          onClick={() => setActiveTab("promo_banner")}
+          style={{
+            padding: "10px 18px", border: "none", background: "none", cursor: "pointer",
+            fontWeight: 700, fontSize: 13.5,
+            color: activeTab === "promo_banner" ? "#EA580C" : "var(--muted)",
+            borderBottom: activeTab === "promo_banner" ? "3px solid #EA580C" : "3px solid transparent",
+            marginBottom: -2, display: "flex", alignItems: "center", gap: 8
+          }}
+        >
+          <Flame size={17} /> Bandeau Promo
         </button>
 
         <button
@@ -950,6 +976,189 @@ export default function AdminSettings({ defaultTab = "general" }) {
           </div>
         </div>
       )}
+
+      {/* TAB: BANDEAU PROMOTIONNEL AVEC COMPTE À REBOURS */}
+      {activeTab === "promo_banner" && (() => {
+        const promo = boutique.promoBanner || {
+          actif: false,
+          message: "🎉 Offres spéciales : Profitez de nos promotions exclusives !",
+          dateDebut: "",
+          dateFin: "",
+          boutonTexte: "EN SAVOIR PLUS",
+          boutonLien: "/catalogue",
+          couleur: "orange"
+        };
+        const setPromo = (field, val) => set("promoBanner", { ...promo, [field]: val });
+
+        const toLocalInputValue = (dateObj) => {
+          const pad = (n) => String(n).padStart(2, "0");
+          return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}T${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}`;
+        };
+
+        const applyDuration = (hours) => {
+          const end = new Date(Date.now() + hours * 3600 * 1000);
+          set("promoBanner", { ...promo, actif: true, dateFin: toLocalInputValue(end) });
+        };
+
+        return (
+          <div className="bs-panel" style={{ padding: 26, maxWidth: 920 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 14, marginBottom: 20, paddingBottom: 16, borderBottom: "1px solid var(--line)" }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: 20, color: "var(--forest-dark)", display: "flex", alignItems: "center", gap: 8 }}>
+                  <Flame size={21} color="#EA580C" /> Bandeau Promotionnel & Compte à Rebours
+                </h2>
+                <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--muted)" }}>
+                  Affichez une barre promotionnelle dynamique avec compte à rebours en direct sur votre boutique (Black Friday, Soldes, Offre Flash).
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setPromo("actif", !promo.actif)}
+                style={{
+                  display: "inline-flex", alignItems: "center", gap: 8,
+                  padding: "10px 18px", borderRadius: 999, border: "none", cursor: "pointer",
+                  fontWeight: 800, fontSize: 13.5,
+                  background: promo.actif ? "#16A34A" : "#E2E8F0",
+                  color: promo.actif ? "#fff" : "#475569"
+                }}
+              >
+                {promo.actif ? <ToggleRight size={20} /> : <ToggleLeft size={20} />}
+                {promo.actif ? "Promotion ACTIVE" : "Promotion DÉSACTIVÉE"}
+              </button>
+            </div>
+
+            {/* Aperçu en direct */}
+            <div style={{ marginBottom: 22 }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", marginBottom: 8, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                Aperçu en direct sur votre boutique :
+              </div>
+              <PromoBanner promoBanner={promo} previewMode />
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+              <div className="bs-field">
+                <label style={{ fontWeight: 700 }}>Message de la promotion *</label>
+                <input
+                  className="bs-input"
+                  value={promo.message || ""}
+                  onChange={(e) => setPromo("message", e.target.value)}
+                  placeholder="ex: 🎉 Offres spéciales : Économisez jusqu'à -30% sur toute la boutique !"
+                />
+              </div>
+
+              {/* Raccourcis durée */}
+              <div>
+                <label style={{ fontWeight: 700, display: "flex", alignItems: "center", gap: 6, marginBottom: 8, fontSize: 13 }}>
+                  <Clock size={15} color="#EA580C" /> Définir rapidement la durée de la promotion :
+                </label>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {[
+                    { label: "+24 heures", hours: 24 },
+                    { label: "+48 heures", hours: 48 },
+                    { label: "+3 jours", hours: 72 },
+                    { label: "+7 jours", hours: 168 },
+                    { label: "+15 jours", hours: 360 },
+                    { label: "+30 jours", hours: 720 }
+                  ].map((d) => (
+                    <button
+                      key={d.hours}
+                      type="button"
+                      onClick={() => applyDuration(d.hours)}
+                      style={{
+                        padding: "7px 14px", borderRadius: 999, fontSize: 12.5, fontWeight: 700,
+                        border: "1px solid #FED7AA", background: "#FFF7ED", color: "#C2410C", cursor: "pointer"
+                      }}
+                    >
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Dates début & fin exactes */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 14 }}>
+                <div className="bs-field">
+                  <label style={{ fontWeight: 700 }}>Date & heure de début (optionnel)</label>
+                  <input
+                    type="datetime-local"
+                    className="bs-input"
+                    value={promo.dateDebut || ""}
+                    onChange={(e) => setPromo("dateDebut", e.target.value)}
+                  />
+                  <div style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 4 }}>
+                    Laissez vide pour démarrer immédiatement.
+                  </div>
+                </div>
+
+                <div className="bs-field">
+                  <label style={{ fontWeight: 700 }}>Date & heure de fin (Compte à rebours) *</label>
+                  <input
+                    type="datetime-local"
+                    className="bs-input"
+                    value={promo.dateFin || ""}
+                    onChange={(e) => setPromo("dateFin", e.target.value)}
+                  />
+                  <div style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 4 }}>
+                    Le bandeau se masquera automatiquement dès cette date dépassée.
+                  </div>
+                </div>
+              </div>
+
+              {/* Bouton CTA & Lien */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 14 }}>
+                <div className="bs-field">
+                  <label style={{ fontWeight: 700 }}>Texte du bouton d'action</label>
+                  <input
+                    className="bs-input"
+                    value={promo.boutonTexte || ""}
+                    onChange={(e) => setPromo("boutonTexte", e.target.value)}
+                    placeholder="ex: EN SAVOIR PLUS"
+                  />
+                </div>
+                <div className="bs-field">
+                  <label style={{ fontWeight: 700 }}>Lien au clic sur le bouton</label>
+                  <input
+                    className="bs-input"
+                    value={promo.boutonLien || ""}
+                    onChange={(e) => setPromo("boutonLien", e.target.value)}
+                    placeholder="ex: /catalogue ou /catalogue?categorie=..."
+                  />
+                </div>
+              </div>
+
+              {/* Choix de couleur */}
+              <div>
+                <label style={{ fontWeight: 700, display: "block", marginBottom: 8, fontSize: 13 }}>Style & Couleur du bandeau</label>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  {Object.entries(PROMO_THEMES).map(([key, th]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setPromo("couleur", key)}
+                      style={{
+                        display: "flex", alignItems: "center", gap: 8,
+                        padding: "8px 14px", borderRadius: 12, cursor: "pointer",
+                        border: promo.couleur === key ? "2px solid #0F172A" : "1px solid var(--line)",
+                        background: "#fff", fontWeight: 700, fontSize: 12.5, color: "var(--ink)"
+                      }}
+                    >
+                      <span style={{ width: 20, height: 20, borderRadius: "50%", background: th.bg, display: "inline-block" }} />
+                      {th.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
+                <button className="bs-btn-primary" type="button" onClick={save} style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 24px", fontSize: 14.5 }}>
+                  <Save size={17} /> Enregistrer le bandeau promotionnel
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* TAB 5: NETTOYAGE DB */}
       {activeTab === "cleanup" && (

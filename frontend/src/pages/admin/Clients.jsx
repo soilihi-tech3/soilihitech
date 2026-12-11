@@ -1,7 +1,7 @@
 import { SkeletonTableRows } from "../../components/Skeleton.jsx";
 import { toast } from "react-hot-toast";
 import React, { useEffect, useState } from "react";
-import { UserCheck, Edit, Trash2, Ban, CheckCircle, Search, UserPlus, Key, Mail, Phone, Calendar, AlertCircle, X, ShieldCheck } from "lucide-react";
+import { UserCheck, Edit, Trash2, Ban, CheckCircle, Search, UserPlus, Key, Mail, Phone, Calendar, AlertCircle, X, ShieldCheck, Megaphone, Send, Bell, Sparkles } from "lucide-react";
 import api from "../../api";
 import TablePagination from "../../components/TablePagination";
 import { useCart } from "../../context/CartContext.jsx";
@@ -13,11 +13,67 @@ export default function AdminClients() {
   const [search, setSearch] = useState("");
   const [filterStatut, setFilterStatut] = useState("all");
 
-  const [modalType, setModalType] = useState(null); // 'create' | 'edit' | 'password' | null
+  const [modalType, setModalType] = useState(null); // 'create' | 'edit' | 'password' | 'broadcast' | null
   const [selectedClient, setSelectedClient] = useState(null);
   const [form, setForm] = useState({ nom: "", email: "", telephone: "", motDePasse: "", statut: "actif" });
   const [erreur, setErreur] = useState("");
   const [succes, setSucces] = useState("");
+
+  const CAMPAIGN_TEMPLATES = [
+    {
+      id: "new_product",
+      label: "Nouveau Produit",
+      badge: "NOUVEAUTÉ",
+      subject: "Nouveauté disponible chez Econome Store !",
+      title: "Découvrez notre tout dernier arrivage",
+      message: "Bonne nouvelle ! De nouveaux produits viennent tout juste d'arriver en boutique.\n\nVenez les découvrir en avant-première avant rupture de stock !",
+      ctaText: "Voir les nouveautés",
+      ctaUrl: "/catalogue"
+    },
+    {
+      id: "promo",
+      label: "Promotion / Soldes",
+      badge: "OFFRE SPÉCIALE",
+      subject: "Offre spéciale : Profitez de nos promotions exclusives !",
+      title: "Promotions exceptionnelles à ne pas manquer",
+      message: "Profitez dès maintenant de réductions exclusives sur une sélection d'articles de notre boutique.\n\nOffre valable pour une durée limitée !",
+      ctaText: "Profiter de la promo",
+      ctaUrl: "/catalogue"
+    },
+    {
+      id: "black_friday",
+      label: "Black Friday",
+      badge: "BLACK FRIDAY",
+      subject: "BLACK FRIDAY : Des prix cassés sur toute la boutique !",
+      title: "C'est le Black Friday chez Econome Store !",
+      message: "Les offres Black Friday sont officiellement lancées ! Des remises exceptionnelles vous attendent sur nos meilleurs articles.\n\nQuantités limitées, commandez vite !",
+      ctaText: "Voir les offres Black Friday",
+      ctaUrl: "/catalogue"
+    },
+    {
+      id: "update",
+      label: "Annonce / Mise à jour",
+      badge: "INFORMATION",
+      subject: "Information importante de votre boutique Econome Store",
+      title: "Une annonce importante pour vous",
+      message: "Nous souhaitons vous informer d'une nouveauté concernant nos services et notre boutique.\n\nMerci pour votre fidélité et votre confiance !",
+      ctaText: "Visiter la boutique",
+      ctaUrl: "/"
+    }
+  ];
+
+  const [broadcastForm, setBroadcastForm] = useState({
+    badge: "OFFRE SPÉCIALE",
+    subject: "",
+    title: "",
+    message: "",
+    ctaText: "Découvrir maintenant",
+    ctaUrl: "/catalogue",
+    imageUrl: "",
+    sendInAppNotification: true
+  });
+  const [broadcastSending, setBroadcastSending] = useState(false);
+  const [broadcastResult, setBroadcastResult] = useState(null);
 
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -33,6 +89,76 @@ export default function AdminClients() {
   useEffect(() => {
     loadClients();
   }, []);
+
+  function openBroadcastModal() {
+    setErreur("");
+    setSucces("");
+    setBroadcastResult(null);
+    const tpl = CAMPAIGN_TEMPLATES[0];
+    setBroadcastForm({
+      badge: tpl.badge,
+      subject: tpl.subject,
+      title: tpl.title,
+      message: tpl.message,
+      ctaText: tpl.ctaText,
+      ctaUrl: tpl.ctaUrl,
+      imageUrl: "",
+      sendInAppNotification: true
+    });
+    setModalType("broadcast");
+  }
+
+  function applyTemplate(tpl) {
+    setBroadcastForm((prev) => ({
+      ...prev,
+      badge: tpl.badge,
+      subject: tpl.subject,
+      title: tpl.title,
+      message: tpl.message,
+      ctaText: tpl.ctaText,
+      ctaUrl: tpl.ctaUrl
+    }));
+  }
+
+  const activeClients = clients.filter((c) => c.statut === "actif");
+  const eligibleEmailClients = activeClients.filter((c) => {
+    const em = String(c.email || "").trim().toLowerCase();
+    return em.includes("@") && em.includes(".") && !em.endsWith(".local");
+  });
+
+  async function handleBroadcastSubmit(e) {
+    e.preventDefault();
+    setErreur("");
+    setSucces("");
+    setBroadcastResult(null);
+
+    if (!broadcastForm.subject.trim() || !broadcastForm.message.trim()) {
+      setErreur("Veuillez renseigner l'objet et le message de votre annonce.");
+      return;
+    }
+
+    if (eligibleEmailClients.length === 0 && !broadcastForm.sendInAppNotification) {
+      setErreur("Aucun client actif ne dispose d'une adresse e-mail valide.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Envoyer cet e-mail à ${eligibleEmailClients.length} client(s) actif(s) ?`
+    );
+    if (!confirmed) return;
+
+    setBroadcastSending(true);
+    try {
+      const res = await api.post("/admin/clients/broadcast-email", broadcastForm);
+      setBroadcastResult(res.data);
+      setSucces(res.data?.message || "Campagne envoyée avec succès !");
+      toast.success(res.data?.message || "Campagne envoyée !");
+    } catch (err) {
+      setErreur(err.response?.data?.message || "Erreur lors de l'envoi de la campagne.");
+    } finally {
+      setBroadcastSending(false);
+    }
+  }
 
   function openCreateModal() {
     setSelectedClient(null);
@@ -139,13 +265,28 @@ export default function AdminClients() {
           </p>
         </div>
 
-        <button
-          className="bs-btn-primary"
-          style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 18px", borderRadius: 12 }}
-          onClick={openCreateModal}
-        >
-          <UserPlus size={18} /> Ajouter un client
-        </button>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+          <button
+            type="button"
+            onClick={openBroadcastModal}
+            style={{
+              display: "flex", alignItems: "center", gap: 8, padding: "10px 18px", borderRadius: 12,
+              background: "linear-gradient(135deg, #F97316, #EA580C)", color: "#fff",
+              border: "none", fontWeight: 700, fontSize: 13.5, cursor: "pointer",
+              boxShadow: "0 4px 12px rgba(234, 88, 12, 0.28)"
+            }}
+          >
+            <Megaphone size={18} /> Informer les clients ({eligibleEmailClients.length})
+          </button>
+
+          <button
+            className="bs-btn-primary"
+            style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 18px", borderRadius: 12 }}
+            onClick={openCreateModal}
+          >
+            <UserPlus size={18} /> Ajouter un client
+          </button>
+        </div>
       </div>
 
       {/* ── KPI STATS CARDS ── */}
@@ -369,6 +510,210 @@ export default function AdminClients() {
           onPageSizeChange={(sz) => { setPageSize(sz); setCurrentPage(1); }}
         />
       </div>
+
+      {/* ── MODAL CAMPAGNE EMAIL / NOTIFICATION CLIENTS ── */}
+      {modalType === "broadcast" && (
+        <div
+          onClick={() => !broadcastSending && setModalType(null)}
+          style={{
+            position: "fixed", inset: 0, zIndex: 1000,
+            background: "rgba(15, 23, 42, 0.55)", backdropFilter: "blur(4px)",
+            display: "flex", alignItems: "center", justifyContent: "center", padding: 16
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: "#fff", borderRadius: 20, padding: 28,
+              maxWidth: 660, width: "100%", maxHeight: "92vh", overflowY: "auto",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.22)"
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 18, borderBottom: "1px solid var(--line)", paddingBottom: 14 }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: 20, color: "var(--forest-dark)", display: "flex", alignItems: "center", gap: 8 }}>
+                  <Megaphone size={20} color="#EA580C" /> Informer tous les clients
+                </h2>
+                <div style={{ fontSize: 13, color: "var(--muted)", marginTop: 4 }}>
+                  Envoyez un e-mail professionnel (nouveau produit, promo, Black Friday, annonce) à vos clients en 1 clic.
+                </div>
+              </div>
+              <button onClick={() => !broadcastSending && setModalType(null)} style={{ background: "none", border: "none", cursor: "pointer" }}>
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Compteur destinataires */}
+            <div style={{
+              display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10,
+              background: "#EFF6FF", border: "1px solid #BFDBFE", borderRadius: 12, padding: "10px 14px", marginBottom: 16
+            }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "#1E3A8A", fontWeight: 700 }}>
+                <Mail size={16} /> {eligibleEmailClients.length} client(s) actif(s) recevront cet e-mail
+              </div>
+              <div style={{ fontSize: 12, color: "#475569" }}>
+                Total clients actifs : {activeClients.length}
+              </div>
+            </div>
+
+            {/* Modèles rapides */}
+            <div style={{ marginBottom: 16 }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", marginBottom: 8, display: "flex", alignItems: "center", gap: 6 }}>
+                <Sparkles size={14} color="#EA580C" /> Modèles prêts à l'emploi :
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {CAMPAIGN_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => applyTemplate(tpl)}
+                    style={{
+                      padding: "6px 12px", borderRadius: 999, fontSize: 12, fontWeight: 700,
+                      border: broadcastForm.badge === tpl.badge ? "1.5px solid #EA580C" : "1px solid var(--line)",
+                      background: broadcastForm.badge === tpl.badge ? "#FFF7ED" : "#F8FAFC",
+                      color: broadcastForm.badge === tpl.badge ? "#C2410C" : "var(--ink)",
+                      cursor: "pointer"
+                    }}
+                  >
+                    {tpl.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {erreur && (
+              <div style={{ background: "#FDF2F0", color: "#B4483A", padding: "12px 16px", borderRadius: 10, fontSize: 13, fontWeight: 600, marginBottom: 14, display: "flex", alignItems: "center", gap: 8 }}>
+                <AlertCircle size={16} /> {erreur}
+              </div>
+            )}
+
+            {broadcastResult && (
+              <div style={{ background: "#EBF7F0", color: "#1F4D3A", padding: "14px 16px", borderRadius: 12, fontSize: 13, fontWeight: 600, marginBottom: 16, border: "1px solid #BBF7D0" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 800, marginBottom: 6 }}>
+                  <CheckCircle size={17} /> Campagne envoyée !
+                </div>
+                <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 12.5 }}>
+                  <span>✅ E-mails envoyés : <strong>{broadcastResult.sentCount}</strong></span>
+                  {broadcastResult.failedCount > 0 && <span>⚠️ Échecs : <strong>{broadcastResult.failedCount}</strong></span>}
+                  {broadcastResult.skippedNoEmailCount > 0 && <span>ℹ️ Sans e-mail : <strong>{broadcastResult.skippedNoEmailCount}</strong></span>}
+                  {broadcastResult.inAppCount > 0 && <span>🔔 Notifications app : <strong>{broadcastResult.inAppCount}</strong></span>}
+                </div>
+              </div>
+            )}
+
+            <form onSubmit={handleBroadcastSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: 12 }}>
+                <div className="bs-field">
+                  <label style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", display: "block", marginBottom: 4 }}>Badge (étiquette)</label>
+                  <input
+                    className="bs-input"
+                    value={broadcastForm.badge}
+                    onChange={(e) => setBroadcastForm({ ...broadcastForm, badge: e.target.value })}
+                    placeholder="ex: BLACK FRIDAY"
+                  />
+                </div>
+                <div className="bs-field">
+                  <label style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", display: "block", marginBottom: 4 }}>Objet de l'e-mail *</label>
+                  <input
+                    className="bs-input"
+                    value={broadcastForm.subject}
+                    onChange={(e) => setBroadcastForm({ ...broadcastForm, subject: e.target.value })}
+                    placeholder="ex: Black Friday : -30% sur toute la boutique !"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="bs-field">
+                <label style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", display: "block", marginBottom: 4 }}>Grand titre dans l'e-mail</label>
+                <input
+                  className="bs-input"
+                  value={broadcastForm.title}
+                  onChange={(e) => setBroadcastForm({ ...broadcastForm, title: e.target.value })}
+                  placeholder="ex: Découvrez nos nouveaux arrivages !"
+                />
+              </div>
+
+              <div className="bs-field">
+                <label style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", display: "block", marginBottom: 4 }}>Message à envoyer aux clients *</label>
+                <textarea
+                  className="bs-input"
+                  rows={4}
+                  value={broadcastForm.message}
+                  onChange={(e) => setBroadcastForm({ ...broadcastForm, message: e.target.value })}
+                  placeholder="Écrivez votre annonce, promotion ou nouveau produit..."
+                  required
+                  style={{ resize: "vertical" }}
+                />
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <div className="bs-field">
+                  <label style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", display: "block", marginBottom: 4 }}>Texte du bouton</label>
+                  <input
+                    className="bs-input"
+                    value={broadcastForm.ctaText}
+                    onChange={(e) => setBroadcastForm({ ...broadcastForm, ctaText: e.target.value })}
+                    placeholder="ex: Découvrir maintenant"
+                  />
+                </div>
+                <div className="bs-field">
+                  <label style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", display: "block", marginBottom: 4 }}>Lien du bouton</label>
+                  <input
+                    className="bs-input"
+                    value={broadcastForm.ctaUrl}
+                    onChange={(e) => setBroadcastForm({ ...broadcastForm, ctaUrl: e.target.value })}
+                    placeholder="/catalogue ou https://..."
+                  />
+                </div>
+              </div>
+
+              <div className="bs-field">
+                <label style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", display: "block", marginBottom: 4 }}>URL d'une image (optionnel)</label>
+                <input
+                  className="bs-input"
+                  value={broadcastForm.imageUrl}
+                  onChange={(e) => setBroadcastForm({ ...broadcastForm, imageUrl: e.target.value })}
+                  placeholder="https://... (photo du nouveau produit ou visuel promo)"
+                />
+              </div>
+
+              <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, fontWeight: 600, color: "var(--ink)", cursor: "pointer", padding: "8px 12px", background: "#F8FAFC", borderRadius: 10, border: "1px solid var(--line)" }}>
+                <input
+                  type="checkbox"
+                  checked={broadcastForm.sendInAppNotification}
+                  onChange={(e) => setBroadcastForm({ ...broadcastForm, sendInAppNotification: e.target.checked })}
+                />
+                <Bell size={15} color="var(--forest)" /> Envoyer aussi une notification dans l'application (cloche client)
+              </label>
+
+              <div style={{ display: "flex", gap: 12, marginTop: 8 }}>
+                <button
+                  type="button"
+                  disabled={broadcastSending}
+                  onClick={() => setModalType(null)}
+                  style={{ flex: 1, padding: "12px", borderRadius: 12, border: "1px solid var(--line)", background: "#fff", fontWeight: 600, cursor: "pointer" }}
+                >
+                  Fermer
+                </button>
+                <button
+                  type="submit"
+                  disabled={broadcastSending}
+                  style={{
+                    flex: 2, padding: "12px 18px", borderRadius: 12, border: "none",
+                    background: "linear-gradient(135deg, #F97316, #EA580C)", color: "#fff",
+                    fontWeight: 800, fontSize: 14, cursor: broadcastSending ? "wait" : "pointer",
+                    display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+                    opacity: broadcastSending ? 0.75 : 1
+                  }}
+                >
+                  <Send size={16} /> {broadcastSending ? "Envoi en cours..." : `Envoyer à ${eligibleEmailClients.length} client(s)`}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* ── MODAL AJOUTER / MODIFIER CLIENT ── */}
       {(modalType === "create" || modalType === "edit") && (

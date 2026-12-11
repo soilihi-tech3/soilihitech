@@ -86,7 +86,9 @@ const Boutique = sequelize.define("Boutique", {
   reloadlyClientSecret: { type: DataTypes.STRING(255), allowNull: true, field: "reloadly_client_secret" },
   reloadlySandbox:      { type: DataTypes.BOOLEAN, defaultValue: false, field: "reloadly_sandbox" },
   // DingConnect — Envoi direct automatique alternatif via Ding API
-  dingApiKey:           { type: DataTypes.STRING(255), allowNull: true, field: "ding_api_key" }
+  dingApiKey:           { type: DataTypes.STRING(255), allowNull: true, field: "ding_api_key" },
+  // Bandeau promotionnel avec compte à rebours dynamique
+  promoBanner:          { type: DataTypes.JSON, allowNull: true, field: "promo_banner" }
 }, { tableName: "boutiques" });
 
 module.exports = Boutique;

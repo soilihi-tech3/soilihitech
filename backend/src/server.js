@@ -302,7 +302,9 @@ async function ensureColumns() {
       // DingConnect (Alternative Airtime direct Ding API)
       { name: "ding_api_key",           type: "VARCHAR(255) NULL" },
       // Adresses de point de retrait par devise (KMF, FCFA, etc.)
-      { name: "adresses_retrait_par_devise", type: "JSON NULL" }
+      { name: "adresses_retrait_par_devise", type: "JSON NULL" },
+      // Bandeau promotionnel avec compte à rebours dynamique
+      { name: "promo_banner", type: "JSON NULL" }
     ];
 
     for (const col of columnsToAddBoutique) {

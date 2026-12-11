@@ -599,6 +599,92 @@ async function sendReloadlyLowBalanceAlert({ adminEmail, balance = 0, currency =
   }
 }
 
+/**
+ * Envoi d'un email de campagne marketing / annonce / nouveau produit / promo à un client
+ */
+async function envoyerCampagneEmail({
+  to,
+  clientNom = "Cher client",
+  subject,
+  title,
+  message,
+  badge = "OFFRE SPÉCIALE",
+  ctaText = "Découvrir sur la boutique",
+  ctaUrl = "",
+  imageUrl = "",
+  boutiqueNom = "ECONOME STORE",
+  couleur = "#1D4ED8"
+}) {
+  const baseUrl = getPublicFrontendUrl();
+  const safeAccent = /^#[0-9a-fA-F]{3,8}$/.test(String(couleur || "").trim()) ? String(couleur).trim() : "#1D4ED8";
+  const resolvedCtaUrl = (() => {
+    const raw = String(ctaUrl || "").trim();
+    if (!raw) return `${baseUrl}/catalogue`;
+    if (/^https?:\/\//i.test(raw)) return raw;
+    return `${baseUrl}${raw.startsWith("/") ? raw : `/${raw}`}`;
+  })();
+
+  const escapeHtml = (str) =>
+    String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
+  const formattedMessage = escapeHtml(message).replace(/\r?\n/g, "<br/>");
+  const safeClientNom = escapeHtml(clientNom || "Cher client");
+  const safeBoutiqueNom = escapeHtml(boutiqueNom || "ECONOME STORE");
+  const safeBadge = escapeHtml(badge || "ANNONCE");
+  const safeTitle = escapeHtml(title || subject || "Nouveauté sur notre boutique");
+  const safeCtaText = escapeHtml(ctaText || "Voir la boutique");
+  const safeImg = String(imageUrl || "").trim();
+
+  const html = `
+    <div style="margin:0;padding:24px 12px;background:#F3F6FB;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0F172A;">
+      <div style="max-width:600px;margin:0 auto;background:#FFFFFF;border-radius:18px;overflow:hidden;border:1px solid #E2E8F0;box-shadow:0 12px 32px rgba(15,23,42,0.08);">
+        <div style="background:linear-gradient(135deg,${safeAccent} 0%,#0F172A 100%);padding:28px 24px;text-align:center;color:#FFFFFF;">
+          <div style="display:inline-block;background:rgba(255,255,255,0.18);border:1px solid rgba(255,255,255,0.3);color:#FFFFFF;font-size:11px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;padding:5px 14px;border-radius:999px;margin-bottom:12px;">
+            ${safeBadge}
+          </div>
+          <h1 style="margin:0;font-size:24px;line-height:1.3;font-weight:800;color:#FFFFFF;">${safeTitle}</h1>
+          <p style="margin:8px 0 0;font-size:13px;opacity:0.9;color:#E2E8F0;">${safeBoutiqueNom}</p>
+        </div>
+
+        ${safeImg && /^https?:\/\//i.test(safeImg) ? `
+        <div style="padding:20px 24px 0;text-align:center;">
+          <img src="${escapeHtml(safeImg)}" alt="${safeTitle}" style="max-width:100%;max-height:280px;object-fit:cover;border-radius:12px;border:1px solid #E2E8F0;" />
+        </div>
+        ` : ""}
+
+        <div style="padding:26px 28px;">
+          <p style="margin:0 0 14px;font-size:15px;color:#334155;">Bonjour <strong>${safeClientNom}</strong>,</p>
+          <div style="font-size:15px;line-height:1.7;color:#1E293B;background:#F8FAFC;border-left:4px solid ${safeAccent};padding:16px 18px;border-radius:10px;">
+            ${formattedMessage}
+          </div>
+
+          <div style="text-align:center;margin:28px 0 10px;">
+            <a href="${escapeHtml(resolvedCtaUrl)}" style="display:inline-block;background:${safeAccent};color:#FFFFFF;text-decoration:none;font-weight:800;font-size:14px;padding:13px 28px;border-radius:999px;letter-spacing:0.02em;">
+              ${safeCtaText} →
+            </a>
+          </div>
+        </div>
+
+        <div style="background:#F8FAFC;border-top:1px solid #E2E8F0;padding:18px 24px;text-align:center;font-size:12px;color:#64748B;">
+          Vous recevez cet e-mail car vous êtes client de <strong>${safeBoutiqueNom}</strong>.<br/>
+          <a href="${escapeHtml(baseUrl)}" style="color:${safeAccent};text-decoration:none;font-weight:700;">${escapeHtml(baseUrl)}</a>
+        </div>
+      </div>
+    </div>
+  `;
+
+  return await sendEmailCore({
+    to,
+    subject: subject || `${safeTitle} — ${boutiqueNom}`,
+    html,
+    type: "campaign_broadcast"
+  });
+}
+
 module.exports = {
   envoyerOTP,
   envoyerConfirmationCommande,
@@ -607,6 +693,7 @@ module.exports = {
   envoyerResetMotDePasse,
   envoyerEmailNouveauMotDePasse,
   envoyerEmailCreationCompte,
+  envoyerCampagneEmail,
   sendReloadlyLowBalanceAlert,
   sendEmailCore,
   // Alias de rétrocompatibilité

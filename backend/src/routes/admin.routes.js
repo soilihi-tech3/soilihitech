@@ -1831,7 +1831,7 @@ router.delete("/employees/:id", requireRole("admin"), async (req, res, next) => 
 
 /* ---------------------- GESTION DES CLIENTS ---------------------- */
 
-router.get("/clients", requireRole("admin", "employe"), async (req, res, next) => {
+router.get("/clients", requireRole("admin", "employe", "super_admin"), async (req, res, next) => {
   try {
     const clients = await User.findAll({
       where: { role: "client", isEmailVerified: true },
@@ -1839,6 +1839,109 @@ router.get("/clients", requireRole("admin", "employe"), async (req, res, next) =
       order: [["createdAt", "DESC"]]
     });
     res.json(clients);
+  } catch (err) { next(err); }
+});
+
+/* ---------------------- CAMPAGNE EMAIL & NOTIFICATION CLIENTS ---------------------- */
+router.post("/clients/broadcast-email", requireRole("admin", "employe", "super_admin"), async (req, res, next) => {
+  try {
+    const {
+      subject,
+      title,
+      message,
+      badge,
+      ctaText,
+      ctaUrl,
+      imageUrl,
+      targetIds,
+      sendInAppNotification = true
+    } = req.body;
+
+    if (!subject || !String(subject).trim() || !message || !String(message).trim()) {
+      return res.status(400).json({ message: "L'objet et le message de la campagne sont obligatoires." });
+    }
+
+    const boutique = await Boutique.findByPk(req.boutiqueId);
+    const boutiqueNom = boutique?.nom || "ECONOME STORE";
+    const couleur = boutique?.couleurPrincipale || "#1D4ED8";
+
+    const whereClause = { role: "client", statut: "actif" };
+    if (Array.isArray(targetIds) && targetIds.length > 0) {
+      whereClause.id = { [Op.in]: targetIds.map(Number).filter(Boolean) };
+    }
+
+    const clients = await User.findAll({
+      where: whereClause,
+      attributes: ["id", "nom", "email", "statut"]
+    });
+
+    const isValidEmail = (e) => {
+      const s = String(e || "").trim().toLowerCase();
+      return s.includes("@") && s.includes(".") && !s.endsWith(".local");
+    };
+
+    const withEmail = clients.filter((c) => isValidEmail(c.email));
+    const skippedNoEmailCount = clients.length - withEmail.length;
+
+    const { envoyerCampagneEmail } = require("../services/emailService");
+
+    let sentCount = 0;
+    let failedCount = 0;
+    const BATCH_SIZE = 5;
+
+    for (let i = 0; i < withEmail.length; i += BATCH_SIZE) {
+      const batch = withEmail.slice(i, i + BATCH_SIZE);
+      const results = await Promise.allSettled(
+        batch.map((c) =>
+          envoyerCampagneEmail({
+            to: String(c.email).trim(),
+            clientNom: c.nom || "Cher client",
+            subject: String(subject).trim(),
+            title: String(title || subject).trim(),
+            message: String(message).trim(),
+            badge: String(badge || "OFFRE SPÉCIALE").trim(),
+            ctaText: String(ctaText || "Découvrir maintenant").trim(),
+            ctaUrl: String(ctaUrl || "/catalogue").trim(),
+            imageUrl: String(imageUrl || "").trim(),
+            boutiqueNom,
+            couleur
+          })
+        )
+      );
+      for (const r of results) {
+        if (r.status === "fulfilled" && r.value) sentCount++;
+        else failedCount++;
+      }
+    }
+
+    let inAppCount = 0;
+    if (sendInAppNotification && clients.length > 0) {
+      try {
+        const notifTitle = String(title || subject).trim().slice(0, 140);
+        const notifMsg = String(message).trim().slice(0, 240);
+        await Notification.bulkCreate(
+          clients.map((c) => ({
+            userId: c.id,
+            boutiqueId: req.boutiqueId,
+            title: notifTitle,
+            message: notifMsg,
+            type: "promo"
+          }))
+        );
+        inAppCount = clients.length;
+      } catch (notifErr) {
+        console.warn("⚠️ [BROADCAST] Notifications in-app ignorées:", notifErr.message);
+      }
+    }
+
+    res.json({
+      totalClients: clients.length,
+      sentCount,
+      failedCount,
+      skippedNoEmailCount,
+      inAppCount,
+      message: `${sentCount} e-mail(s) envoyé(s) avec succès${skippedNoEmailCount > 0 ? ` (${skippedNoEmailCount} client(s) sans e-mail)` : ""}.`
+    });
   } catch (err) { next(err); }
 });
 
@@ -1966,7 +2069,7 @@ router.put("/boutique", requireRole("admin"), async (req, res, next) => {
     const boutique = await Boutique.findByPk(req.boutiqueId);
     const { 
       nom, logoUrl, couleurPrincipale, devise, fraisLivraison, zonesLivraison, 
-      bannerSlides, sideBanners, telephone, telephone2, adresse, adresse2, adresseRetrait, adressesRetraitParDevise, 
+      bannerSlides, sideBanners, telephone, telephone2, adresse, adresse2, adresseRetrait, adressesRetraitParDevise, promoBanner, 
       emailContact, aProposText, aProposImageUrl, aProposBannerUrl, horairesOuverture, facebookUrl, instagramUrl, 
       tiktokUrl, whatsappNumber, modesPaiement, modulesActifs,
       customDomain, stripePublishableKey, stripeSecretKey, stripeAccountId,
@@ -2009,6 +2112,11 @@ router.put("/boutique", requireRole("admin"), async (req, res, next) => {
       boutique.changed("modesPaiement", true);
     }
 
+    if (promoBanner !== undefined) {
+      boutique.set("promoBanner", promoBanner);
+      boutique.changed("promoBanner", true);
+    }
+
     await boutique.update({ 
       nom, logoUrl, couleurPrincipale, devise: devise || boutique.devise || "KMF", fraisLivraison, zonesLivraison, 
       bannerSlides, sideBanners, telephone, telephone2, adresse, adresse2, adresseRetrait, adressesRetraitParDevise, 
@@ -2016,6 +2124,7 @@ router.put("/boutique", requireRole("admin"), async (req, res, next) => {
       tiktokUrl, whatsappNumber, modesPaiement: cleanModesPaiement, modulesActifs,
       customDomain: targetCustomDomain,
       ...(adressesRetraitParDevise !== undefined && { adressesRetraitParDevise }),
+      ...(promoBanner !== undefined && { promoBanner }),
       ...(stripePublishableKey !== undefined && { stripePublishableKey }),
       ...(stripeSecretKey !== undefined && { stripeSecretKey }),
       ...(stripeAccountId !== undefined && { stripeAccountId }),
