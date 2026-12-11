@@ -108,6 +108,8 @@ router.get(["/:slug", "/:slug/boutique"], loadBoutique, cacheMiddleware(15), (re
     adresse: b.adresse,
     adresse2: b.adresse2,
     adresseRetrait: b.adresseRetrait || "",
+    adressesRetraitParDevise: b.adressesRetraitParDevise || null,
+    promoBanner: b.promoBanner || null,
     emailContact: b.emailContact,
     aProposText: b.aProposText,
     aProposImageUrl: b.aProposImageUrl,
