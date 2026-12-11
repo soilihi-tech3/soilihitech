@@ -1966,7 +1966,7 @@ router.put("/boutique", requireRole("admin"), async (req, res, next) => {
     const boutique = await Boutique.findByPk(req.boutiqueId);
     const { 
       nom, logoUrl, couleurPrincipale, devise, fraisLivraison, zonesLivraison, 
-      bannerSlides, sideBanners, telephone, telephone2, adresse, adresse2, adresseRetrait, 
+      bannerSlides, sideBanners, telephone, telephone2, adresse, adresse2, adresseRetrait, adressesRetraitParDevise, 
       emailContact, aProposText, aProposImageUrl, aProposBannerUrl, horairesOuverture, facebookUrl, instagramUrl, 
       tiktokUrl, whatsappNumber, modesPaiement, modulesActifs,
       customDomain, stripePublishableKey, stripeSecretKey, stripeAccountId,
@@ -2011,10 +2011,11 @@ router.put("/boutique", requireRole("admin"), async (req, res, next) => {
 
     await boutique.update({ 
       nom, logoUrl, couleurPrincipale, devise: devise || boutique.devise || "KMF", fraisLivraison, zonesLivraison, 
-      bannerSlides, sideBanners, telephone, telephone2, adresse, adresse2, adresseRetrait, 
+      bannerSlides, sideBanners, telephone, telephone2, adresse, adresse2, adresseRetrait, adressesRetraitParDevise, 
       emailContact, aProposText, aProposImageUrl, aProposBannerUrl, horairesOuverture, facebookUrl, instagramUrl, 
       tiktokUrl, whatsappNumber, modesPaiement: cleanModesPaiement, modulesActifs,
       customDomain: targetCustomDomain,
+      ...(adressesRetraitParDevise !== undefined && { adressesRetraitParDevise }),
       ...(stripePublishableKey !== undefined && { stripePublishableKey }),
       ...(stripeSecretKey !== undefined && { stripeSecretKey }),
       ...(stripeAccountId !== undefined && { stripeAccountId }),

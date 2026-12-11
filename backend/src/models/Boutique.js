@@ -29,6 +29,7 @@ const Boutique = sequelize.define("Boutique", {
   adresse: { type: DataTypes.STRING(255) },
   adresse2: { type: DataTypes.STRING(255) },
   adresseRetrait: { type: DataTypes.TEXT },
+  adressesRetraitParDevise: { type: DataTypes.JSON, allowNull: true, field: "adresses_retrait_par_devise" },
   emailContact: { type: DataTypes.STRING(150) },
   aProposText: { type: DataTypes.TEXT },
   aProposImageUrl: { type: DataTypes.TEXT("long") },

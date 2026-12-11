@@ -1014,14 +1014,14 @@ export default function Header({ setCartOpen: setCartOpenProp }) {
                 onClick={() => setCategoriesOpen(!categoriesOpen)}
                 style={{
                   background: "linear-gradient(135deg, var(--forest-dark, #831843), var(--forest, #BE185D))",
-                  color: "#fff", border: "none", borderRadius: 26, padding: "10px 22px",
-                  fontWeight: 800, fontSize: 14, cursor: "pointer",
-                  display: "flex", alignItems: "center", gap: 10,
-                  boxShadow: "0 4px 14px rgba(190, 24, 93, 0.25)",
+                  color: "#fff", border: "none", borderRadius: 22, padding: "7px 14px",
+                  fontWeight: 700, fontSize: 12.5, cursor: "pointer",
+                  display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap",
+                  boxShadow: "0 3px 10px rgba(37, 99, 235, 0.22)",
                   transition: "transform 0.15s ease, box-shadow 0.15s ease"
                 }}
               >
-                <Menu size={18} /> <span>Toutes les catégories</span> <ChevronDown size={15} style={{ transform: categoriesOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
+                <Menu size={15} /> <span>Catégories</span> <ChevronDown size={14} style={{ transform: categoriesOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
               </button>
 
               {categoriesOpen && (
@@ -1063,17 +1063,18 @@ export default function Header({ setCartOpen: setCartOpenProp }) {
             </div>
 
             {/* HORIZONTAL GALLERY / PILL LIST OF CATEGORIES */}
-            <div style={{ display: "flex", gap: 10, overflowX: "auto", scrollbarWidth: "none", msOverflowStyle: "none", padding: "4px 0", flex: 1, minWidth: 0 }}>
+            <style>{`.bs-no-scrollbar::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }`}</style>
+            <div className="bs-no-scrollbar" style={{ display: "flex", gap: 8, overflowX: "auto", scrollbarWidth: "none", msOverflowStyle: "none", WebkitOverflowScrolling: "touch", padding: "3px 0", flex: 1, minWidth: 0 }}>
               {categories.map((cat) => (
                 <button
                   key={cat.id}
                   onClick={() => navigate(`/catalogue?categoryId=${cat.id}`)}
                   style={{
                     background: "var(--card)", border: "1px solid var(--line)",
-                    borderRadius: 22, padding: "7px 18px", fontSize: 13,
+                    borderRadius: 20, padding: "6px 14px", fontSize: 12.5,
                     fontWeight: 700, color: "var(--ink)", cursor: "pointer",
                     whiteSpace: "nowrap", display: "inline-flex", alignItems: "center",
-                    gap: 8, transition: "all 0.15s ease", boxShadow: "0 1px 4px rgba(0,0,0,0.03)"
+                    gap: 7, transition: "all 0.15s ease", boxShadow: "0 1px 4px rgba(0,0,0,0.03)", flexShrink: 0
                   }}
                   onMouseEnter={(e) => { e.currentTarget.style.background = "var(--forest-light)"; e.currentTarget.style.borderColor = "var(--forest)"; }}
                   onMouseLeave={(e) => { e.currentTarget.style.background = "var(--card)"; e.currentTarget.style.borderColor = "var(--line)"; }}

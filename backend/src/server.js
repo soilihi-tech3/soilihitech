@@ -300,7 +300,9 @@ async function ensureColumns() {
       { name: "reloadly_client_secret", type: "VARCHAR(255) NULL" },
       { name: "reloadly_sandbox",       type: "TINYINT(1) DEFAULT 0" },
       // DingConnect (Alternative Airtime direct Ding API)
-      { name: "ding_api_key",           type: "VARCHAR(255) NULL" }
+      { name: "ding_api_key",           type: "VARCHAR(255) NULL" },
+      // Adresses de point de retrait par devise (KMF, FCFA, etc.)
+      { name: "adresses_retrait_par_devise", type: "JSON NULL" }
     ];
 
     for (const col of columnsToAddBoutique) {

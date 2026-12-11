@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { Truck, Store, CreditCard, Banknote, Smartphone, ArrowLeft, Minus, Plus, Trash2, CheckCircle, MapPin, ShoppingBag, ArrowRight, Lock, AlertCircle, ChevronDown, ChevronUp, MessageCircle, Upload } from "lucide-react";
+import { Truck, Store, CreditCard, Banknote, Smartphone, ArrowLeft, Minus, Plus, Trash2, CheckCircle, MapPin, Phone, ShoppingBag, ArrowRight, Lock, AlertCircle, ChevronDown, ChevronUp, MessageCircle, Upload } from "lucide-react";
 import api, { SLUG } from "../../api";
 import { useCart } from "../../context/CartContext.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
@@ -32,6 +32,7 @@ export default function Checkout() {
   const [form, setForm] = useState({
     modeLivraison: "domicile",
     adresseLivraison: user?.adresse || "",
+    telephoneClient: (user?.telephone && user.telephone !== "non_renseigne") ? user.telephone : "",
     moyenPaiement: "cash"
   });
 
@@ -96,12 +97,29 @@ export default function Checkout() {
   const [erreur, setErreur] = useState("");
   const [loading, setLoading] = useState(false);
 
-  // Pré-remplir l'adresse de livraison si l'utilisateur est chargé ou mis à jour
+  // Pré-remplir l'adresse et le téléphone si l'utilisateur est chargé ou mis à jour
   useEffect(() => {
-    if (user?.adresse && !form.adresseLivraison) {
-      setForm((f) => ({ ...f, adresseLivraison: user.adresse }));
-    }
+    setForm((f) => ({
+      ...f,
+      adresseLivraison: f.adresseLivraison || user?.adresse || "",
+      telephoneClient: f.telephoneClient || ((user?.telephone && user.telephone !== "non_renseigne") ? user.telephone : "")
+    }));
   }, [user]);
+
+  // Résoudre l'adresse de point de retrait selon la devise active (KMF, FCFA, etc.)
+  const pickupAddressForCurrency = (() => {
+    let pickupMap = boutique?.adressesRetraitParDevise;
+    if (typeof pickupMap === "string") {
+      try { pickupMap = JSON.parse(pickupMap); } catch (_) { pickupMap = null; }
+    }
+    if (pickupMap && typeof pickupMap === "object" && pickupMap[activeCurrency] && String(pickupMap[activeCurrency]).trim()) {
+      return String(pickupMap[activeCurrency]).trim();
+    }
+    if (activeCurrency === "FCFA" && boutique?.adresse2 && String(boutique.adresse2).trim()) {
+      return String(boutique.adresse2).trim();
+    }
+    return boutique?.adresseRetrait || boutique?.adresse || "Adresse du point de retrait en boutique non renseignée par l'administrateur.";
+  })();
 
   const defaultModes = { especes: true, mvola: true, holam: false, carte: false, wave: true, orange: true };
   const rawModes = boutique?.modesPaiement || {};
@@ -192,6 +210,14 @@ export default function Checkout() {
       const msg = "Veuillez indiquer votre adresse de livraison complète.";
       setErreur(msg);
       showToast(msg, "error", "Adresse manquante");
+      return;
+    }
+
+    const cleanPhoneDigits = String(form.telephoneClient || "").replace(/[^0-9]/g, "");
+    if (cleanPhoneDigits.length < 6) {
+      const msg = "Veuillez saisir un numéro de téléphone valide (obligatoire pour la livraison et le suivi).";
+      setErreur(msg);
+      showToast(msg, "error");
       return;
     }
 
@@ -505,6 +531,27 @@ export default function Checkout() {
                     />
                   </div>
                 )}
+
+                {/* NUMÉRO DE TÉLÉPHONE OBLIGATOIRE (PRÉ-REMPLI & MODIFIABLE POUR UN PROCHE) */}
+                <div style={{ marginTop: 4 }}>
+                  <label style={{ display: "block", fontSize: 12.5, fontWeight: 700, color: "var(--ink)", marginBottom: 6 }}>
+                    Numéro de téléphone de contact * <span style={{ fontWeight: 500, color: "var(--muted)" }}>(modifiable si la commande est pour un proche)</span>
+                  </label>
+                  <div style={{ position: "relative" }}>
+                    <Phone size={16} style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", color: "var(--sage)", pointerEvents: "none" }} />
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      required
+                      className="bs-input"
+                      style={{ paddingLeft: 42, borderRadius: 12, fontSize: 14 }}
+                      placeholder="Ex: +269 332 00 00 ou 77 123 45 67"
+                      value={form.telephoneClient || ""}
+                      onChange={(e) => setForm(f => ({ ...f, telephoneClient: e.target.value.replace(/[^0-9+\s-]/g, "") }))}
+                    />
+                  </div>
+                </div>
+
                 {form.modeLivraison === "retrait" && (
                   <div style={{
                     marginTop: 6,
@@ -514,12 +561,14 @@ export default function Checkout() {
                     border: "1.5px solid var(--forest)",
                     color: "var(--ink)"
                   }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700, fontSize: 14, marginBottom: 6, color: "var(--forest-dark)" }}>
-                      <MapPin size={18} color="var(--forest)" />
-                      <span>Adresse & Emplacement du point de retrait :</span>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 6, fontWeight: 700, fontSize: 14, marginBottom: 6, color: "var(--forest-dark)" }}>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                        <MapPin size={18} color="var(--forest)" />
+                        <span>Point de retrait ({activeCurrency}) :</span>
+                      </span>
                     </div>
                     <div style={{ fontSize: 14, lineHeight: "1.5", color: "var(--forest)", whiteSpace: "pre-wrap", fontWeight: 700 }}>
-                      {boutique?.adresseRetrait || boutique?.adresse || "Adresse du point de retrait en boutique non renseignée par l'administrateur."}
+                      {pickupAddressForCurrency}
                     </div>
                     {boutique?.horairesOuverture && (
                       <div style={{ fontSize: 13, marginTop: 8, color: "var(--sage)", fontWeight: 600 }}>

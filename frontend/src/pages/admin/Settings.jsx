@@ -5,7 +5,7 @@ import api from "../../api";
 import ImageUploader from "../../components/ImageUploader.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { useCart } from "../../context/CartContext.jsx";
-import { setActiveCurrency } from "../../utils/currency.js";
+import { setActiveCurrency, getBoutiqueCurrencies } from "../../utils/currency.js";
 
 export default function AdminSettings({ defaultTab = "general" }) {
   const { refreshBoutique } = useAuth();
@@ -317,20 +317,70 @@ export default function AdminSettings({ defaultTab = "general" }) {
             </div>
           </div>
 
-          <div className="bs-field" style={{ marginTop: 16 }}>
-            <label style={{ fontWeight: 700, color: "var(--forest-dark)" }}>Adresse & Instructions détaillées pour le Point de Retrait en Boutique</label>
-            <p style={{ margin: "2px 0 8px", fontSize: 12.5, color: "var(--muted)" }}>
-              Décrivez exactement où se trouve la boutique (ex: repères, étage, numéro de porte) pour les clients qui choisissent "Retrait en boutique".
-            </p>
-            <textarea
-              className="bs-input"
-              rows={3}
-              value={boutique.adresseRetrait || ""}
-              onChange={(e) => set("adresseRetrait", e.target.value)}
-              placeholder="Ex: 12 Rue des Marchands, Moroni — Entrez par le portail vert au rez-de-chaussée à côté de la banque."
-              style={{ padding: 12 }}
-            />
-          </div>
+          {(() => {
+            const configuredCurrencies = getBoutiqueCurrencies(boutique);
+            let pickupMap = boutique.adressesRetraitParDevise;
+            if (typeof pickupMap === "string") {
+              try { pickupMap = JSON.parse(pickupMap); } catch (_) { pickupMap = {}; }
+            }
+            if (!pickupMap || typeof pickupMap !== "object") pickupMap = {};
+
+            if (configuredCurrencies.length > 1) {
+              return (
+                <div className="bs-field" style={{ marginTop: 16 }}>
+                  <label style={{ fontWeight: 700, color: "var(--forest-dark)" }}>
+                    Adresses des Points de Retrait en Boutique (par devise / pays)
+                  </label>
+                  <p style={{ margin: "2px 0 10px", fontSize: 12.5, color: "var(--muted)" }}>
+                    Votre boutique utilise {configuredCurrencies.length} devises : renseignez l'adresse de retrait de chaque pays. Le client verra automatiquement la bonne adresse selon la devise de sa commande.
+                  </p>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 14 }}>
+                    {configuredCurrencies.map((cur, idx) => (
+                      <div key={cur.code} style={{ background: "#F8FAFC", border: "1px solid var(--line)", borderRadius: 12, padding: 12 }}>
+                        <label style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 800, fontSize: 13, color: cur.color || "var(--forest-dark)", marginBottom: 6 }}>
+                          <span>{cur.flag}</span>
+                          <span>Point de retrait — {cur.label}</span>
+                        </label>
+                        <textarea
+                          className="bs-input"
+                          rows={3}
+                          value={pickupMap[cur.code] ?? (idx === 0 ? (boutique.adresseRetrait || "") : "")}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            const nextMap = { ...pickupMap, [cur.code]: val };
+                            setBoutique((b) => ({
+                              ...b,
+                              adressesRetraitParDevise: nextMap,
+                              ...(idx === 0 ? { adresseRetrait: val } : {})
+                            }));
+                          }}
+                          placeholder={`Adresse exacte du point de retrait pour ${cur.label}...`}
+                          style={{ padding: 10, fontSize: 13 }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            }
+
+            return (
+              <div className="bs-field" style={{ marginTop: 16 }}>
+                <label style={{ fontWeight: 700, color: "var(--forest-dark)" }}>Adresse & Instructions détaillées pour le Point de Retrait en Boutique</label>
+                <p style={{ margin: "2px 0 8px", fontSize: 12.5, color: "var(--muted)" }}>
+                  Décrivez exactement où se trouve la boutique (ex: repères, étage, numéro de porte) pour les clients qui choisissent "Retrait en boutique".
+                </p>
+                <textarea
+                  className="bs-input"
+                  rows={3}
+                  value={boutique.adresseRetrait || ""}
+                  onChange={(e) => set("adresseRetrait", e.target.value)}
+                  placeholder="Ex: 12 Rue des Marchands, Moroni — Entrez par le portail vert au rez-de-chaussée à côté de la banque."
+                  style={{ padding: 12 }}
+                />
+              </div>
+            );
+          })()}
 
           <h3 style={{ marginTop: 28, fontSize: 16, color: "var(--forest-dark)" }}>Horaires d'Ouverture & WhatsApp Contact</h3>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>

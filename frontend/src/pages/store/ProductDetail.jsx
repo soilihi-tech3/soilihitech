@@ -614,19 +614,22 @@ export default function ProductDetail() {
     ? product.avis.reduce((s, a) => s + a.note, 0) / product.avis.length 
     : (product.noteEtoiles !== undefined && product.noteEtoiles !== null ? Number(product.noteEtoiles) : 5.0);
 
+  const canHoverZoom = typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia("(hover: hover) and (pointer: fine)").matches
+    : false;
+
   const handleBack = () => {
-    // 1. URL passée dans le state (ex: /catalogue?categoryId=1&famille=Chargeurs)
-    if (location.state?.from && location.state.from !== location.pathname) {
-      navigate(location.state.from);
+    // 1. Respecter exactement l'historique réel de navigation (ex: Produit C -> Produit B -> Produit A -> Catégorie initiale)
+    if (window.history?.state && typeof window.history.state.idx === "number" && window.history.state.idx > 0) {
+      navigate(-1);
       return;
     }
-    // 2. Dernier filtre de catalogue enregistré en session
+    // 2. Sinon si le lien a été ouvert directement dans un nouvel onglet, repli sur la catégorie / catalogue
     const savedUrl = sessionStorage.getItem("last_catalogue_url");
     if (savedUrl && savedUrl !== location.pathname) {
       navigate(savedUrl);
       return;
     }
-    // 3. Repli dynamique sur la catégorie et sous-catégorie de l'article
     if (product?.categoryId) {
       const q = new URLSearchParams();
       q.set("categoryId", product.categoryId);
@@ -634,7 +637,6 @@ export default function ProductDetail() {
       navigate(`/catalogue?${q.toString()}`);
       return;
     }
-    // 4. Repli catalogue général
     navigate("/catalogue");
   };
 
@@ -645,26 +647,44 @@ export default function ProductDetail() {
       </button>
 
       <div className="bs-detail">
-        {/* GALERIE D'IMAGES AVEC HOVER ZOOM */}
+        {/* GALERIE D'IMAGES (HOVER ZOOM UNIQUEMENT SUR SOURIS DESKTOP, CENTRÉE ET FIXE SUR MOBILE) */}
         <div className="bs-gallery">
           <div 
             className="bs-zoom-wrapper"
-            onMouseEnter={() => setIsZoomed(true)}
-            onMouseLeave={() => setIsZoomed(false)}
-            onMouseMove={handleMouseMove}
+            onMouseEnter={() => { if (canHoverZoom) setIsZoomed(true); }}
+            onMouseLeave={() => { if (canHoverZoom) setIsZoomed(false); }}
+            onMouseMove={(e) => { if (canHoverZoom) handleMouseMove(e); }}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              overflow: "hidden"
+            }}
           >
             <img 
               src={images[selectedImgIndex] || images[0]} 
               alt={product.nom} 
               className="bs-main-image"
-              style={{
+              style={canHoverZoom ? {
                 transformOrigin: `${zoomPos.x}% ${zoomPos.y}%`,
-                transform: isZoomed ? "scale(2.2)" : "scale(1)"
+                transform: isZoomed ? "scale(2.2)" : "scale(1)",
+                objectFit: "contain",
+                objectPosition: "center"
+              } : {
+                transform: "none",
+                objectFit: "contain",
+                objectPosition: "center",
+                width: "100%",
+                height: "100%",
+                margin: "0 auto",
+                display: "block"
               }} 
             />
-            <div className="bs-zoom-badge">
-              <Search size={13} /> Survolez pour zoomer
-            </div>
+            {canHoverZoom && (
+              <div className="bs-zoom-badge">
+                <Search size={13} /> Survolez pour zoomer
+              </div>
+            )}
           </div>
 
           {images.length > 1 && (

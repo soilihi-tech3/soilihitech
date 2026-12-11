@@ -361,7 +361,15 @@ router.post("/:slug/products/:id/reviews", loadBoutique, authenticate, requireRo
 router.post("/:slug/orders", loadBoutique, authenticate, requireRole("client"), async (req, res, next) => {
   const t = await sequelize.transaction();
   try {
-    const { items, modeLivraison, adresseLivraison, moyenPaiement, devise, captureUrl } = req.body;
+    const { items, modeLivraison, adresseLivraison, telephoneClient, moyenPaiement, devise, captureUrl } = req.body;
+    const cleanOrderPhone = telephoneClient ? String(telephoneClient).trim() : (req.user.telephone ? String(req.user.telephone).trim() : "");
+    if (!cleanOrderPhone || cleanOrderPhone.replace(/[^0-9]/g, "").length < 6) {
+      await t.rollback();
+      return res.status(400).json({ message: "Veuillez renseigner un numéro de téléphone valide pour la livraison / le suivi." });
+    }
+    if (!req.user.telephone || !String(req.user.telephone).trim()) {
+      await User.update({ telephone: cleanOrderPhone }, { where: { id: req.user.id }, transaction: t }).catch(() => {});
+    }
     if (!items || !items.length) {
       await t.rollback();
       return res.status(400).json({ message: "Le panier est vide." });
@@ -485,6 +493,9 @@ router.post("/:slug/orders", loadBoutique, authenticate, requireRole("client"), 
       montantRestant: totalOrder,
       devise: devise || "KMF",
       captureUrl: captureUrl || null,
+      notes: cleanOrderPhone && req.user.telephone && cleanOrderPhone !== String(req.user.telephone).trim()
+        ? `Téléphone de réception : ${cleanOrderPhone}`
+        : null,
     }, { transaction: t });
 
     for (const ligne of lignesAvecPrix) {
