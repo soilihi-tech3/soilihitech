@@ -2740,7 +2740,7 @@ router.delete("/marques/:id", requireRole("admin", "employe"), async (req, res, 
 
 /* ---------------------- AVIS CLIENTS & RETOURS WHATSAPP ---------------------- */
 
-router.get("/testimonials", requireRole("admin", "employe"), async (req, res, next) => {
+router.get("/testimonials", requireRole("admin", "employe", "super_admin"), async (req, res, next) => {
   try {
     const list = await Testimonial.findAll({
       where: { boutiqueId: req.boutiqueId },
@@ -2750,7 +2750,7 @@ router.get("/testimonials", requireRole("admin", "employe"), async (req, res, ne
   } catch (err) { next(err); }
 });
 
-router.post("/testimonials", requireRole("admin", "employe"), async (req, res, next) => {
+router.post("/testimonials", requireRole("admin", "employe", "super_admin"), async (req, res, next) => {
   try {
     const { nom, photoUrl, genre, type, message, captureUrl, note, actif, ordre } = req.body;
     if (!nom || !nom.trim()) {
@@ -2774,7 +2774,7 @@ router.post("/testimonials", requireRole("admin", "employe"), async (req, res, n
   } catch (err) { next(err); }
 });
 
-router.put("/testimonials/:id", requireRole("admin", "employe"), async (req, res, next) => {
+router.put("/testimonials/:id", requireRole("admin", "employe", "super_admin"), async (req, res, next) => {
   try {
     const testimonial = await Testimonial.findOne({
       where: { id: req.params.id, boutiqueId: req.boutiqueId }
@@ -2787,7 +2787,7 @@ router.put("/testimonials/:id", requireRole("admin", "employe"), async (req, res
   } catch (err) { next(err); }
 });
 
-router.delete("/testimonials/:id", requireRole("admin", "employe"), async (req, res, next) => {
+router.delete("/testimonials/:id", requireRole("admin", "employe", "super_admin"), async (req, res, next) => {
   try {
     const testimonial = await Testimonial.findOne({
       where: { id: req.params.id, boutiqueId: req.boutiqueId }
@@ -2796,6 +2796,7 @@ router.delete("/testimonials/:id", requireRole("admin", "employe"), async (req, 
     await testimonial.destroy();
     purgeCache();
     broadcast("boutique_updated", { boutiqueId: req.boutiqueId });
+    res.json({ message: "Avis supprimé avec succès." });
   } catch (err) { next(err); }
 });
 

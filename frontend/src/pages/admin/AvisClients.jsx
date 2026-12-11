@@ -115,7 +115,7 @@ export default function AdminAvisClients() {
       setTestimonials((prev) => prev.filter((t) => t.id !== id));
       toast.success("Avis supprimé.");
     } catch (err) {
-      toast.error("Erreur lors de la suppression.");
+      toast.error(err.response?.data?.message || "Erreur lors de la suppression.");
     }
   }
 
