@@ -907,7 +907,10 @@ export default function AdminProduits() {
     }
 
     const totalStock = filteredProducts.reduce((sum, p) => sum + Number(p.stock || 0), 0);
-    const valeurStock = filteredProducts.reduce((sum, p) => sum + (Number(p.stock || 0) * Number(p.coutAchat || 0)), 0);
+    const valeurStock = filteredProducts.reduce((sum, p) => {
+      if (Number(p.coutAchat || 0) <= 0) return sum;
+      return sum + (Number(p.stock || 0) * Number(p.coutAchat || 0));
+    }, 0);
 
     const thCells = [];
     if (cols.nom) thCells.push("<th>Nom du produit</th>");
@@ -2028,10 +2031,13 @@ export default function AdminProduits() {
                   className="bs-input"
                   type="number"
                   step="0.01"
-                  placeholder="ex: 8500"
+                  placeholder="ex: 8500 (laisser vide ou 0 si non acheté)"
                   value={form.coutAchat}
                   onChange={(e) => set("coutAchat", e.target.value)}
                 />
+                <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 4 }}>
+                  Si vide ou égal à 0, le produit s'affiche sur le site mais n'est pas compté dans la valeur en stock.
+                </div>
               </div>
             </div>
 

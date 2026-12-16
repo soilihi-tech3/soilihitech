@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { MapPin, Phone, Mail, Store, Facebook, Instagram, MessageCircle, Info, Package, Grid, Home as HomeIcon, Clock, ShieldCheck, Truck, CheckCircle, Headphones, FileText } from "lucide-react";
+import { MapPin, Phone, Mail, Store, Facebook, Instagram, MessageCircle, Info, Package, Grid, Home as HomeIcon, Clock, ShieldCheck, Truck, CreditCard, RotateCcw, Plus, Minus, FileText } from "lucide-react";
 import api, { SLUG } from "../api";
 
 import { useAuth } from "../context/AuthContext.jsx";
@@ -10,6 +10,7 @@ export default function Footer() {
   const { boutique: boutiqueContext } = useAuth();
   const [boutiqueLocal, setBoutiqueLocal] = useState(null);
   const [categories, setCategories] = useState([]);
+  const [openFaqIdx, setOpenFaqIdx] = useState(null);
 
   const boutique = boutiqueContext || boutiqueLocal;
 
@@ -29,139 +30,100 @@ export default function Footer() {
   const instagramUrl = boutique?.instagramUrl || "https://instagram.com";
   const tiktokUrl = boutique?.tiktokUrl || "https://tiktok.com";
   const horaires = boutique?.horairesOuverture || "Tous les jours de 08h30 à 23h00";
+  const faqItems = [
+    {
+      icon: Truck,
+      iconBg: "#EFF6FF",
+      iconColor: "#1D4ED8",
+      q: "Livrez-vous partout au Sénégal et aux Comores ?",
+      a: `Oui, nous livrons à domicile ainsi qu'en point de retrait selon votre zone. Vous pouvez choisir votre mode de réception et consulter les tarifs exacts directement lors de la validation de votre commande.`
+    },
+    {
+      icon: CreditCard,
+      iconBg: "#ECFDF5",
+      iconColor: "#059669",
+      q: "Puis-je payer à la livraison ou en ligne ?",
+      a: `Oui ! Vous pouvez régler en espèces à la livraison (ou au retrait en boutique), ou payer en ligne en toute sécurité via MVola, Wave ou Orange Money avec reçu officiel immédiat.`
+    },
+    {
+      icon: ShieldCheck,
+      iconBg: "#EEF2FF",
+      iconColor: "#4F46E5",
+      q: "Les produits sont-ils garantis et authentiques ?",
+      a: `Tous nos articles sont 100% neufs, authentiques et rigoureusement contrôlés avant l'expédition afin de vous garantir une qualité irréprochable.`
+    },
+    {
+      icon: Clock,
+      iconBg: "#FFF7ED",
+      iconColor: "#EA580C",
+      q: "Combien de temps prend la livraison ?",
+      a: `Les commandes validées sont préparées rapidement et livrées généralement sous 24h à 48h selon votre quartier ou ville, avec suivi en temps réel par notification et e-mail.`
+    },
+    {
+      icon: RotateCcw,
+      iconBg: "#F0FDF4",
+      iconColor: "#15803D",
+      q: "Puis-je retourner ou échanger un produit ?",
+      a: `Oui, en cas de défaut constaté ou d'erreur sur votre commande à la réception, contactez notre service client dès que possible avec votre reçu pour un échange ou une solution rapide.`
+    },
+    {
+      icon: Phone,
+      iconBg: "#F5F3FF",
+      iconColor: "#7C3AED",
+      q: "Comment vous contacter rapidement ?",
+      a: `Notre équipe est disponible ${horaires} par téléphone au ${boutique?.telephone || "+269 388 79 99"}${boutique?.telephone2 ? ` / ${boutique.telephone2}` : ""}${boutique?.emailContact ? `, par e-mail à ${boutique.emailContact}` : ""} ou directement via le bouton WhatsApp en bas à droite.`
+    }
+  ];
 
   return (
     <>
-      {/* ── BANNIÈRE DE CONFIANCE HORIZONTALE SUR LE FOND DU SITE (OUTSIDE FOOTER) ── */}
-      <div style={{
-        background: "var(--paper)",
-        borderTop: "1px solid var(--line)",
-        padding: "20px 24px"
-      }}>
-        <div style={{
-          maxWidth: 1280,
-          margin: "0 auto",
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
-          gap: 12
-        }}>
-          {/* CARTE 1: PAIEMENT SÉCURISÉ */}
-          <div style={{
-            background: "var(--card)",
-            borderRadius: 14,
-            padding: "14px 14px",
-            textAlign: "center",
-            border: "1px solid var(--line)",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            boxShadow: "0 2px 8px rgba(0,0,0,0.02)"
-          }}>
-            <div style={{
-              width: 38, height: 38, borderRadius: "50%",
-              background: "#E8F0FE", color: "#1A73E8",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              marginBottom: 8
-            }}>
-              <ShieldCheck size={20} />
-            </div>
-            <div style={{ fontWeight: 800, fontSize: 13.5, color: "var(--ink)", marginBottom: 2 }}>
-              Paiement sécurisé
-            </div>
-            <div style={{ fontSize: 11.5, color: "var(--muted)", lineHeight: 1.35 }}>
-              Paiement à la livraison ou en ligne avec reçu
-            </div>
+      {/* ── SECTION QUESTIONS FRÉQUENTES (FAQ SANS EMOJIS, VRAIES ICÔNES) ── */}
+      <section className="bs-faq-section" aria-label="Questions fréquentes">
+        <div className="bs-faq-inner">
+          <div className="bs-faq-header">
+            <h2>Tout ce que vous devez savoir</h2>
+            <p>Livraison · Paiement · Garantie · Retours</p>
           </div>
 
-          {/* CARTE 2: COMMANDE SUIVIE */}
-          <div style={{
-            background: "var(--card)",
-            borderRadius: 14,
-            padding: "14px 14px",
-            textAlign: "center",
-            border: "1px solid var(--line)",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            boxShadow: "0 2px 8px rgba(0,0,0,0.02)"
-          }}>
-            <div style={{
-              width: 38, height: 38, borderRadius: "50%",
-              background: "#EBF7F0", color: "var(--forest)",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              marginBottom: 8
-            }}>
-              <Truck size={20} />
-            </div>
-            <div style={{ fontWeight: 800, fontSize: 13.5, color: "var(--ink)", marginBottom: 2 }}>
-              Commande suivie
-            </div>
-            <div style={{ fontSize: 11.5, color: "var(--muted)", lineHeight: 1.35 }}>
-              Suivi et notification à chaque étape
-            </div>
-          </div>
-
-          {/* CARTE 3: PRODUITS VÉRIFIÉS AUTHENTIQUES */}
-          <div style={{
-            background: "var(--card)",
-            borderRadius: 14,
-            padding: "14px 14px",
-            textAlign: "center",
-            border: "1px solid var(--line)",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            boxShadow: "0 2px 8px rgba(0,0,0,0.02)"
-          }}>
-            <div style={{
-              width: 38, height: 38, borderRadius: "50%",
-              background: "#FFF4EB", color: "var(--accent)",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              marginBottom: 8
-            }}>
-              <CheckCircle size={20} />
-            </div>
-            <div style={{ fontWeight: 800, fontSize: 13.5, color: "var(--ink)", marginBottom: 2 }}>
-              100% Authentique
-            </div>
-            <div style={{ fontSize: 11.5, color: "var(--muted)", lineHeight: 1.35 }}>
-              Produits certifiés et rigoureusement contrôlés
-            </div>
-          </div>
-
-          {/* CARTE 4: SUPPORT 24H / 7J */}
-          <div style={{
-            background: "var(--card)",
-            borderRadius: 14,
-            padding: "14px 14px",
-            textAlign: "center",
-            border: "1px solid var(--line)",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            boxShadow: "0 2px 8px rgba(0,0,0,0.02)"
-          }}>
-            <div style={{
-              width: 38, height: 38, borderRadius: "50%",
-              background: "#F3E8FF", color: "#7E22CE",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              marginBottom: 8
-            }}>
-              <Headphones size={20} />
-            </div>
-            <div style={{ fontWeight: 800, fontSize: 13.5, color: "var(--ink)", marginBottom: 2 }}>
-              Support 7j / 7
-            </div>
-            <div style={{ fontSize: 11.5, color: "var(--muted)", lineHeight: 1.35 }}>
-              Service client à votre écoute pour vous assister
-            </div>
+          <div className="bs-faq-list">
+            {faqItems.map((item, idx) => {
+              const IconComp = item.icon;
+              const isOpen = openFaqIdx === idx;
+              return (
+                <div
+                  key={idx}
+                  className={`bs-faq-item ${isOpen ? "is-open" : ""}`}
+                >
+                  <button
+                    type="button"
+                    className="bs-faq-trigger"
+                    onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
+                    aria-expanded={isOpen}
+                  >
+                    <span className="bs-faq-left">
+                      <span
+                        className="bs-faq-icon"
+                        style={{ background: item.iconBg, color: item.iconColor }}
+                      >
+                        <IconComp size={18} strokeWidth={2.2} />
+                      </span>
+                      <span className="bs-faq-question">{item.q}</span>
+                    </span>
+                    <span className="bs-faq-toggle" aria-hidden="true">
+                      {isOpen ? <Minus size={16} strokeWidth={2.6} /> : <Plus size={16} strokeWidth={2.6} />}
+                    </span>
+                  </button>
+                  {isOpen && (
+                    <div className="bs-faq-answer">
+                      {item.a}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
-      </div>
+      </section>
 
       <footer style={{ background: "var(--forest-dark)", color: "#F0F3EC", padding: "28px 24px 16px", marginTop: "auto" }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 24, marginBottom: 20 }}>

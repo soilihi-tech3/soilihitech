@@ -1,7 +1,7 @@
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const { Op } = require("sequelize");
-const { sequelize, Product, Category, Order, OrderItem, User, Boutique, Notification, Review, Famille, Fournisseur, UniteVente, Achat, Marque, Testimonial, Expense, Saving } = require("../models");
+const { sequelize, Product, Category, Order, OrderItem, User, Boutique, Notification, Review, Famille, Fournisseur, UniteVente, Achat, Marque, Testimonial, Expense, Saving, Encaissement } = require("../models");
 const { authenticate, requireRole, requireOwnBoutique } = require("../middleware/auth");
 const { getCache, setCache, clearCachePattern } = require("../config/cache");
 const { broadcast } = require("../utils/broadcaster");
@@ -137,6 +137,17 @@ function getProductUnitPriceForCurrency(p, code, primaryDevise = "KMF") {
   return (p.enPromo && Number(p.prixPromo) > 0) ? Number(p.prixPromo) : Number(p.prix || 0);
 }
 
+function getOrderEncaisseAmount(o) {
+  if (!o || o.statut === "annulee" || o.statut === "en_attente" || o.statut === "en_attente_paiement") return 0;
+  if (o.statutPaiement === "paye") return Number(o.total || 0);
+  const totalNum = Number(o.total || 0);
+  const rawRestant = Number(o.montantRestant || 0);
+  if (rawRestant > 0) return Math.max(0, totalNum - rawRestant);
+  if (o.statutPaiement === "non_paye") return 0;
+  if (o.statutPaiement === "partiel") return Math.max(0, Math.min(totalNum, Number(o.montantPaye || 0)));
+  return totalNum;
+}
+
 async function computeBoutiqueFinancials(boutiqueId, { excludeSavingId = null, excludeExpenseId = null } = {}) {
   const boutiqueObj = await Boutique.findByPk(boutiqueId);
   const devisesDisponibles = normalizeBoutiqueCurrencies(boutiqueObj);
@@ -264,6 +275,24 @@ async function computeBoutiqueFinancials(boutiqueId, { excludeSavingId = null, e
   const totalEpargneKMF = totalDepotsKMF - totalRetraitsKMF;
   const totalEpargneFCFA = totalDepotsFCFA - totalRetraitsFCFA;
 
+  // Encaissements (remises de caisse récupérées par l'admin par devise)
+  const allEncaissements = await Encaissement.findAll({
+    where: { boutiqueId },
+    include: [
+      { model: User, as: "employe", attributes: ["id", "nom", "email", "role", "deviseAutorisee"] },
+      { model: User, as: "creePar", attributes: ["id", "nom", "email"] }
+    ],
+    order: [["dateEncaissement", "DESC"], ["id", "DESC"]]
+  });
+
+  const encaissementsParDevise = {};
+  devisesDisponibles.forEach(d => { encaissementsParDevise[d] = 0; });
+  allEncaissements.forEach(enc => {
+    const m = Number(enc.montant || 0);
+    const c = normalizeOrderCurrency(enc.devise);
+    encaissementsParDevise[c] = (encaissementsParDevise[c] || 0) + m;
+  });
+
   // Calcul générique par devise pour toutes les devises de la boutique (KMF, FCFA, EUR, USD, etc.)
   const allCurrencyKeys = Array.from(new Set([...devisesDisponibles, "KMF", "FCFA"]));
   const statsByCurrency = {};
@@ -272,6 +301,7 @@ async function computeBoutiqueFinancials(boutiqueId, { excludeSavingId = null, e
     const curOrders = confirmedOrders.filter(o => normalizeOrderCurrency(o.devise) === code);
     const curPending = pendingOrders.filter(o => normalizeOrderCurrency(o.devise) === code);
     const ca = curOrders.reduce((s, o) => s + Number(o.total || 0), 0);
+    const ventesEncaissees = curOrders.reduce((s, o) => s + getOrderEncaisseAmount(o), 0);
     const coutAchats = curOrders.reduce((s, o) => {
       return s + (o.items || []).reduce((ss, it) => ss + (Number(it.product?.coutAchat || 0) * Number(it.quantite || 0)), 0);
     }, 0);
@@ -285,6 +315,8 @@ async function computeBoutiqueFinancials(boutiqueId, { excludeSavingId = null, e
     }, 0);
 
     const dep = depensesParDevise[code] || 0;
+    const totalEncaisseAdmin = encaissementsParDevise[code] || 0;
+    const caisseRestante = ventesEncaissees - dep - totalEncaisseAdmin;
     const depEpargne = depotsParDevise[code] || 0;
     const retEpargne = retraitsParDevise[code] || 0;
     const epargneNette = depEpargne - retEpargne;
@@ -298,6 +330,9 @@ async function computeBoutiqueFinancials(boutiqueId, { excludeSavingId = null, e
       orders: curOrders,
       pendingOrders: curPending,
       chiffreAffaires: ca,
+      ventesEncaissees,
+      totalEncaisseAdmin,
+      caisseRestante,
       coutAchats,
       beneficeVentes,
       beneficeApresDepenses,
@@ -325,16 +360,22 @@ async function computeBoutiqueFinancials(boutiqueId, { excludeSavingId = null, e
     allOrders,
     confirmedOrders,
     pendingOrders,
+    allExpenses,
+    allEncaissements,
     ordersComores,
     ordersSenegal,
     pendingComores,
     pendingSenegal,
     caComores: kmfStats.chiffreAffaires,
+    caisseRestanteComores: kmfStats.caisseRestante,
+    totalEncaisseAdminComores: kmfStats.totalEncaisseAdmin,
     coutAchatsComores: kmfStats.coutAchats,
     beneficeVentesComores: kmfStats.beneficeVentes,
     beneficeApresDepensesComores: kmfStats.beneficeApresDepenses,
     beneficeComores: kmfStats.beneficeNet,
     caSenegal: fcfaStats.chiffreAffaires,
+    caisseRestanteSenegal: fcfaStats.caisseRestante,
+    totalEncaisseAdminSenegal: fcfaStats.totalEncaisseAdmin,
     coutAchatsSenegal: fcfaStats.coutAchats,
     beneficeVentesSenegal: fcfaStats.beneficeVentes,
     beneficeApresDepensesSenegal: fcfaStats.beneficeApresDepenses,
@@ -376,11 +417,65 @@ router.get("/dashboard", async (req, res, next) => {
     const monChiffreAffaires = mesCommandes.filter(c => !["annulee", "en_attente", "en_attente_paiement"].includes(c.statut)).reduce((sum, c) => sum + Number(c.total), 0);
     const mesCommandesEnCours = mesCommandes.filter(c => ["en_attente", "validee", "en_preparation", "pret_retrait", "en_livraison"].includes(c.statut));
 
-    // Si c'est un employé, on lui retourne son tableau de bord d'activités personnel uniquement !
+    // Si c'est un employé, on lui retourne son tableau de bord d'activités personnel + sa caisse & son historique d'encaissements !
     if (isEmploye) {
+      const boutiqueObj = await Boutique.findByPk(boutiqueId);
+      const empDevises = normalizeBoutiqueCurrencies(boutiqueObj);
+      const empPrimary = boutiqueObj?.devise ? String(boutiqueObj.devise).trim().toUpperCase() : (empDevises[0] || "KMF");
+      const normCur = (d) => {
+        const s = String(d || empPrimary).trim().toUpperCase();
+        return s === "XOF" ? "FCFA" : s;
+      };
+
+      const empExpenses = await Expense.findAll({
+        where: { boutiqueId, creeParId: req.user.id }
+      });
+      const empEncaissements = await Encaissement.findAll({
+        where: { boutiqueId, employeId: req.user.id },
+        include: [
+          { model: User, as: "creePar", attributes: ["id", "nom", "email"] }
+        ],
+        order: [["dateEncaissement", "DESC"], ["id", "DESC"]]
+      });
+
+      const targetDev = (req.user.deviseAutorisee && req.user.deviseAutorisee !== "TOUTES")
+        ? [normCur(req.user.deviseAutorisee)]
+        : empDevises;
+
+      const caisseParDevise = {};
+      targetDev.forEach((code) => {
+        const ventesEnc = mesCommandes
+          .filter(c => normCur(c.devise) === code)
+          .reduce((sum, c) => sum + getOrderEncaisseAmount(c), 0);
+        const depEmp = empExpenses
+          .filter(e => normCur(e.devise) === code)
+          .reduce((sum, e) => sum + Number(e.montant || 0), 0);
+        const encAdmin = empEncaissements
+          .filter(enc => normCur(enc.devise) === code)
+          .reduce((sum, enc) => sum + Number(enc.montant || 0), 0);
+
+        caisseParDevise[code] = {
+          devise: code,
+          ventesEncaissees: ventesEnc,
+          depenses: depEmp,
+          dejaEncaisse: encAdmin,
+          resteEnCaisse: ventesEnc - depEmp - encAdmin
+        };
+      });
+
+      const mainCur = targetDev[0] || empPrimary;
+      const mainStats = caisseParDevise[mainCur] || { ventesEncaissees: 0, depenses: 0, dejaEncaisse: 0, resteEnCaisse: 0 };
+
       return res.json({
         isEmploye: true,
+        devisesDisponibles: targetDev,
+        primaryDevise: mainCur,
         monChiffreAffaires,
+        monTotalRemisAdmin: mainStats.dejaEncaisse,
+        monResteEnCaisse: mainStats.resteEnCaisse,
+        mesDepensesTotal: mainStats.depenses,
+        caisseParDevise,
+        mesEncaissements: empEncaissements,
         nbMesCommandes: mesCommandes.length,
         nbMesCommandesLivrees: mesCommandesLivrees.length,
         nbMesCommandesEnCours: mesCommandesEnCours.length,
@@ -456,9 +551,11 @@ router.get("/dashboard", async (req, res, next) => {
     const stockFaible = produits.filter((p) => p.stock <= p.seuilAlerte);
 
     // Calcul exact et cohérent de la valeur du stock pour chaque devise (KMF, FCFA, EUR, USD, etc.)
+    // Condition : un produit sans coût d'achat (coutAchat <= 0 ou vide) s'affiche sur le site mais N'EST PAS compté dans la valeur en stock
     const valeurStockParDevise = {};
     Object.keys(fin.statsByCurrency).forEach(code => {
       const valStock = produits.reduce((sum, p) => {
+        if (Number(p.coutAchat || 0) <= 0) return sum;
         const pu = getProductUnitPriceForCurrency(p, code, fin.primaryDevise);
         return sum + (Number(p.stock || 0) * pu);
       }, 0);
@@ -468,7 +565,10 @@ router.get("/dashboard", async (req, res, next) => {
 
     const valeurStockComores = valeurStockParDevise["KMF"] || 0;
     const valeurStockSenegal = valeurStockParDevise["FCFA"] || 0;
-    const valeurStockAchat = produits.reduce((sum, p) => sum + (Number(p.stock || 0) * Number(p.coutAchat || 0)), 0);
+    const valeurStockAchat = produits.reduce((sum, p) => {
+      if (Number(p.coutAchat || 0) <= 0) return sum;
+      return sum + (Number(p.stock || 0) * Number(p.coutAchat || 0));
+    }, 0);
 
     // Total avis & Note moyenne
     let totalReviews = 0;
@@ -602,6 +702,8 @@ router.get("/dashboard", async (req, res, next) => {
       // Comores
       comores: {
         chiffreAffaires: caComores,
+        caisseRestante: fin.caisseRestanteComores,
+        totalEncaisseAdmin: fin.totalEncaisseAdminComores,
         coutAchats: coutAchatsComores,
         beneficeVentes: beneficeVentesComores,
         beneficeApresDepenses: beneficeApresDepensesComores,
@@ -622,6 +724,8 @@ router.get("/dashboard", async (req, res, next) => {
       // Sénégal
       senegal: {
         chiffreAffaires: caSenegal,
+        caisseRestante: fin.caisseRestanteSenegal,
+        totalEncaisseAdmin: fin.totalEncaisseAdminSenegal,
         coutAchats: coutAchatsSenegal,
         beneficeVentes: beneficeVentesSenegal,
         beneficeApresDepenses: beneficeApresDepensesSenegal,
@@ -641,6 +745,10 @@ router.get("/dashboard", async (req, res, next) => {
       },
       // Global & Rétrocompatibilité
       chiffreAffaires: caComores + caSenegal,
+      caisseRestanteComores: fin.caisseRestanteComores,
+      caisseRestanteSenegal: fin.caisseRestanteSenegal,
+      totalEncaisseAdminComores: fin.totalEncaisseAdminComores,
+      totalEncaisseAdminSenegal: fin.totalEncaisseAdminSenegal,
       beneficeNet: beneficeComores + beneficeSenegal,
       beneficeComores,
       beneficeSenegal,
@@ -735,7 +843,10 @@ router.get("/multi-boutiques-overview", requireRole("admin"), async (req, res, n
 
       const totalStockUnits = prods.reduce((s, p) => s + Number(p.stock || 0), 0);
       const stockFaibleCount = prods.filter(p => Number(p.stock || 0) <= Number(p.seuilAlerte || 5)).length;
-      const valeurStockAchatFCFA = prods.reduce((s, p) => s + (Number(p.stock || 0) * Number(p.coutAchat || 0)), 0);
+      const valeurStockAchatFCFA = prods.reduce((s, p) => {
+        if (Number(p.coutAchat || 0) <= 0) return s;
+        return s + (Number(p.stock || 0) * Number(p.coutAchat || 0));
+      }, 0);
 
       totalProduitsGlobal += prods.length;
       totalUnitsEnStockGlobal += totalStockUnits;
@@ -747,7 +858,10 @@ router.get("/multi-boutiques-overview", requireRole("admin"), async (req, res, n
       const resumeDevises = {};
       fin.devisesDisponibles.forEach(code => {
         const st = fin.statsByCurrency[code] || {};
-        const valStockVente = prods.reduce((s, p) => s + (Number(p.stock || 0) * getProductUnitPriceForCurrency(p, code, fin.primaryDevise)), 0);
+        const valStockVente = prods.reduce((s, p) => {
+          if (Number(p.coutAchat || 0) <= 0) return s;
+          return s + (Number(p.stock || 0) * getProductUnitPriceForCurrency(p, code, fin.primaryDevise));
+        }, 0);
         resumeDevises[code] = {
           devise: code,
           chiffreAffaires: st.chiffreAffaires || 0,
@@ -1103,9 +1217,9 @@ router.post("/products", async (req, res, next) => {
       creeParId: req.user.id
     });
 
-    // Auto-enregistrement dans la table des Achats / Approvisionnements (Achat Initial)
-    if (product.stock > 0 || Number(product.coutAchat) > 0 || product.fournisseurId) {
-      const qty = product.stock || 1;
+    // Auto-enregistrement dans la table des Achats / Approvisionnements uniquement si un coût d'achat > 0 est saisi
+    if (Number(product.coutAchat) > 0) {
+      const qty = product.stock > 0 ? product.stock : 1;
       const unitPrice = Number(product.coutAchat) || 0;
       await Achat.create({
         boutiqueId: targetBoutiqueId,
@@ -1186,7 +1300,7 @@ router.put("/products/:id", async (req, res, next) => {
     });
 
     if (!firstAchat) {
-      if (newStock > 0 || unitCost > 0) {
+      if (unitCost > 0) {
         const qty = newStock > 0 ? newStock : 1;
         await Achat.create({
           boutiqueId: targetBoutiqueId,
@@ -1198,7 +1312,7 @@ router.put("/products/:id", async (req, res, next) => {
           notes: `Achat initial - ${product.nom}`
         }).catch(() => {});
       }
-    } else if (newStock > oldStock) {
+    } else if (newStock > oldStock && unitCost > 0) {
       // C'est un réapprovisionnement : on crée une NOUVELLE ligne d'achat datée d'aujourd'hui sans écraser l'achat initial !
       const addedQty = newStock - oldStock;
       const refInitial = `#ACH-${String(firstAchat.id).padStart(3, "0")}`;
@@ -3006,15 +3120,19 @@ router.get("/expenses", async (req, res, next) => {
     }
 
     const { employeId, devise, categorie, dateDebut, dateFin, search } = req.query;
+    const isEmploye = req.user.role === "employe";
     const where = { boutiqueId: req.boutiqueId };
 
-    if (req.user.role === "employe" && req.user.deviseAutorisee && req.user.deviseAutorisee !== "TOUTES") {
+    if (isEmploye && req.user.deviseAutorisee && req.user.deviseAutorisee !== "TOUTES") {
       where.devise = req.user.deviseAutorisee;
     } else if (devise && devise !== "TOUTES") {
       where.devise = devise;
     }
 
-    if (employeId && employeId !== "TOUS") {
+    // Isolation stricte : un employé ne voit QUE ses propres dépenses
+    if (isEmploye) {
+      where.creeParId = req.user.id;
+    } else if (employeId && employeId !== "TOUS") {
       where.creeParId = employeId;
     }
 
@@ -3064,26 +3182,39 @@ router.get("/expenses", async (req, res, next) => {
       }
     });
 
-    const employees = await User.findAll({
-      where: { boutiqueId: req.boutiqueId, role: ["admin", "employe"] },
-      attributes: ["id", "nom", "email", "role"]
-    });
+    const employees = isEmploye
+      ? []
+      : await User.findAll({
+          where: { boutiqueId: req.boutiqueId, role: ["admin", "employe"] },
+          attributes: ["id", "nom", "email", "role"]
+        });
 
     const fin = await computeBoutiqueFinancials(req.boutiqueId);
 
+    // Si employé, ses KPIs reflètent uniquement ses propres dépenses (sans exposer la caisse/bénéfice global)
+    const responseStatsByCurrency = isEmploye
+      ? Object.fromEntries(
+          fin.devisesDisponibles.map((code) => [
+            code,
+            { devise: code, depenses: totalParDevise[code] || 0 }
+          ])
+        )
+      : fin.statsByCurrency;
+
     res.json({
+      isEmploye,
       expenses,
       devisesDisponibles: fin.devisesDisponibles,
-      statsByCurrency: fin.statsByCurrency,
+      statsByCurrency: responseStatsByCurrency,
       kpis: {
         totalCount: expenses.length,
         totalParDevise,
         totalMontantKMF,
         totalMontantFCFA,
-        beneficeDisponibleKMF: fin.beneficeComores,
-        beneficeDisponibleFCFA: fin.beneficeSenegal,
-        beneficeVentesKMF: fin.beneficeVentesComores,
-        beneficeVentesFCFA: fin.beneficeVentesSenegal
+        beneficeDisponibleKMF: isEmploye ? null : fin.beneficeComores,
+        beneficeDisponibleFCFA: isEmploye ? null : fin.beneficeSenegal,
+        beneficeVentesKMF: isEmploye ? null : fin.beneficeVentesComores,
+        beneficeVentesFCFA: isEmploye ? null : fin.beneficeVentesSenegal
       },
       employees
     });
@@ -3160,6 +3291,9 @@ router.put("/expenses/:id", async (req, res, next) => {
     if (!expense) {
       return res.status(404).json({ message: "Dépense introuvable." });
     }
+    if (req.user.role === "employe" && Number(expense.creeParId) !== Number(req.user.id)) {
+      return res.status(403).json({ message: "Vous ne pouvez modifier que vos propres dépenses." });
+    }
 
     const { titre, montant, devise, categorie, dateDepense, beneficiaire, moyenPaiement, notes, justificatifUrl } = req.body;
     if (titre !== undefined) expense.titre = titre.trim();
@@ -3205,6 +3339,9 @@ router.delete("/expenses/:id", async (req, res, next) => {
 
     if (!expense) {
       return res.status(404).json({ message: "Dépense introuvable." });
+    }
+    if (req.user.role === "employe" && Number(expense.creeParId) !== Number(req.user.id)) {
+      return res.status(403).json({ message: "Vous ne pouvez supprimer que vos propres dépenses." });
     }
 
     await expense.destroy();
@@ -3464,6 +3601,264 @@ router.delete("/savings/:id", async (req, res, next) => {
     purgeCache();
     broadcast("saving_updated", { action: "delete", savingId: req.params.id, boutiqueId: req.boutiqueId });
     res.json({ success: true, message: "Opération d'épargne supprimée avec succès. Le solde d'épargne et votre bénéfice ont été réajustés." });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/* ---------------------- ENCAISSEMENTS / REMISES DE CAISSE (ADMIN & EMPLOYÉS) ---------------------- */
+
+function computeEmployeeCashBreakdown(fin, employeesList = []) {
+  const normCur = (d) => {
+    const s = String(d || fin.primaryDevise || "KMF").trim().toUpperCase();
+    return s === "XOF" ? "FCFA" : s;
+  };
+
+  return employeesList.map((emp) => {
+    const allowedCur = (emp.deviseAutorisee && emp.deviseAutorisee !== "TOUTES")
+      ? [normCur(emp.deviseAutorisee)]
+      : fin.devisesDisponibles;
+
+    const parDevise = {};
+    let hasActivity = false;
+
+    allowedCur.forEach((code) => {
+      const ventesEncaissees = (fin.confirmedOrders || [])
+        .filter((o) => Number(o.employeAssigneId) === Number(emp.id) && normCur(o.devise) === code)
+        .reduce((s, o) => s + getOrderEncaisseAmount(o), 0);
+
+      const depenses = (fin.allExpenses || [])
+        .filter((e) => Number(e.creeParId) === Number(emp.id) && normCur(e.devise) === code)
+        .reduce((s, e) => s + Number(e.montant || 0), 0);
+
+      const dejaEncaisse = (fin.allEncaissements || [])
+        .filter((enc) => Number(enc.employeId) === Number(emp.id) && normCur(enc.devise) === code)
+        .reduce((s, enc) => s + Number(enc.montant || 0), 0);
+
+      const resteEnCaisse = ventesEncaissees - depenses - dejaEncaisse;
+      if (ventesEncaissees > 0 || depenses > 0 || dejaEncaisse > 0) hasActivity = true;
+
+      parDevise[code] = {
+        devise: code,
+        ventesEncaissees,
+        depenses,
+        dejaEncaisse,
+        resteEnCaisse
+      };
+    });
+
+    return {
+      id: emp.id,
+      nom: emp.nom,
+      email: emp.email,
+      role: emp.role,
+      deviseAutorisee: emp.deviseAutorisee || "TOUTES",
+      hasActivity,
+      parDevise
+    };
+  });
+}
+
+// GET /api/admin/encaissements
+router.get("/encaissements", async (req, res, next) => {
+  try {
+    const isAdmin = req.user.role === "admin" || req.user.role === "super_admin";
+    const { devise, employeId, dateDebut, dateFin } = req.query;
+
+    const fin = await computeBoutiqueFinancials(req.boutiqueId);
+
+    const encWhere = { boutiqueId: req.boutiqueId };
+    if (!isAdmin) {
+      // Un employé voit UNIQUEMENT son propre historique d'encaissements !
+      encWhere.employeId = req.user.id;
+    } else if (employeId && employeId !== "TOUS") {
+      if (employeId === "GLOBAL") {
+        encWhere.employeId = null;
+      } else {
+        encWhere.employeId = Number(employeId);
+      }
+    }
+
+    if (devise && devise !== "TOUTES") {
+      encWhere.devise = devise === "XOF" ? "FCFA" : devise;
+    }
+
+    if (dateDebut && dateFin) {
+      encWhere.dateEncaissement = {
+        [Op.between]: [new Date(`${dateDebut}T00:00:00.000Z`), new Date(`${dateFin}T23:59:59.999Z`)]
+      };
+    } else if (dateDebut) {
+      encWhere.dateEncaissement = { [Op.gte]: new Date(`${dateDebut}T00:00:00.000Z`) };
+    } else if (dateFin) {
+      encWhere.dateEncaissement = { [Op.lte]: new Date(`${dateFin}T23:59:59.999Z`) };
+    }
+
+    const encaissements = await Encaissement.findAll({
+      where: encWhere,
+      include: [
+        { model: User, as: "employe", attributes: ["id", "nom", "email", "role", "deviseAutorisee"] },
+        { model: User, as: "creePar", attributes: ["id", "nom", "email", "role"] }
+      ],
+      order: [["dateEncaissement", "DESC"], ["createdAt", "DESC"], ["id", "DESC"]]
+    });
+
+    if (!isAdmin) {
+      const me = await User.findByPk(req.user.id, {
+        attributes: ["id", "nom", "email", "role", "deviseAutorisee"]
+      });
+      const myBreakdown = computeEmployeeCashBreakdown(fin, me ? [me] : []);
+      return res.json({
+        isEmploye: true,
+        devisesDisponibles: fin.devisesDisponibles,
+        primaryDevise: fin.primaryDevise,
+        encaissements,
+        mySummary: myBreakdown[0] || null
+      });
+    }
+
+    const teamUsers = await User.findAll({
+      where: { boutiqueId: req.boutiqueId, role: { [Op.in]: ["employe", "admin"] }, statut: "actif" },
+      attributes: ["id", "nom", "email", "role", "deviseAutorisee"],
+      order: [["role", "DESC"], ["nom", "ASC"]]
+    });
+
+    const employeesSummary = computeEmployeeCashBreakdown(fin, teamUsers);
+
+    const globalParDevise = {};
+    fin.devisesDisponibles.forEach((code) => {
+      const st = fin.statsByCurrency[code] || {};
+      globalParDevise[code] = {
+        devise: code,
+        ventesEncaissees: st.ventesEncaissees || 0,
+        depenses: st.depenses || 0,
+        totalEncaisseAdmin: st.totalEncaisseAdmin || 0,
+        caisseRestante: st.caisseRestante || 0
+      };
+    });
+
+    res.json({
+      isEmploye: false,
+      devisesDisponibles: fin.devisesDisponibles,
+      primaryDevise: fin.primaryDevise,
+      globalParDevise,
+      employeesSummary,
+      encaissements
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/admin/encaissements (Admin / Super Admin uniquement)
+router.post("/encaissements", async (req, res, next) => {
+  try {
+    if (req.user.role !== "admin" && req.user.role !== "super_admin") {
+      return res.status(403).json({ message: "Seul l'administrateur peut effectuer un encaissement de caisse." });
+    }
+
+    const { mode = "global", employeId, montant, devise, moyenRemise, dateEncaissement, notes } = req.body;
+    const cleanMontant = Number(montant || 0);
+    if (!cleanMontant || cleanMontant <= 0) {
+      return res.status(400).json({ message: "Le montant à encaisser doit être supérieur à 0." });
+    }
+
+    const fin = await computeBoutiqueFinancials(req.boutiqueId);
+    const reqDev = devise ? String(devise).trim().toUpperCase() : fin.primaryDevise;
+    let finalDevise = reqDev === "XOF" ? "FCFA" : (reqDev || fin.primaryDevise);
+
+    let targetEmp = null;
+    const finalMode = (mode === "employe" && employeId) ? "employe" : "global";
+
+    if (finalMode === "employe") {
+      targetEmp = await User.findOne({
+        where: { id: Number(employeId), boutiqueId: req.boutiqueId }
+      });
+      if (!targetEmp) {
+        return res.status(404).json({ message: "Employé introuvable dans cette boutique." });
+      }
+      if (targetEmp.deviseAutorisee && targetEmp.deviseAutorisee !== "TOUTES") {
+        finalDevise = targetEmp.deviseAutorisee === "XOF" ? "FCFA" : targetEmp.deviseAutorisee;
+      }
+
+      const [empSummary] = computeEmployeeCashBreakdown(fin, [targetEmp]);
+      const empDispo = Number(empSummary?.parDevise?.[finalDevise]?.resteEnCaisse || 0);
+      if (cleanMontant > empDispo + 0.01) {
+        return res.status(400).json({
+          message: `Encaissement refusé : ${targetEmp.nom} n'a que ${Math.round(Math.max(0, empDispo)).toLocaleString("fr-FR")} ${finalDevise} disponible(s) en caisse.`
+        });
+      }
+    } else {
+      const globalDispo = Number(fin.statsByCurrency?.[finalDevise]?.caisseRestante || 0);
+      const paysLabel = finalDevise === "FCFA" ? "Sénégal (FCFA)" : (finalDevise === "KMF" ? "Comores (KMF)" : finalDevise);
+      if (cleanMontant > globalDispo + 0.01) {
+        return res.status(400).json({
+          message: `Encaissement refusé : il ne reste que ${Math.round(Math.max(0, globalDispo)).toLocaleString("fr-FR")} ${finalDevise} en caisse pour ${paysLabel}.`
+        });
+      }
+    }
+
+    const enc = await Encaissement.create({
+      boutiqueId: req.boutiqueId,
+      creeParId: req.user.id,
+      employeId: targetEmp ? targetEmp.id : null,
+      mode: finalMode,
+      montant: cleanMontant,
+      devise: finalDevise,
+      moyenRemise: moyenRemise || "especes",
+      dateEncaissement: dateEncaissement ? new Date(dateEncaissement) : new Date(),
+      notes: notes ? String(notes).trim() : null
+    });
+
+    if (targetEmp && targetEmp.id !== req.user.id) {
+      Notification.create({
+        userId: targetEmp.id,
+        boutiqueId: req.boutiqueId,
+        title: "Encaissement enregistré par l'Admin",
+        message: `${req.user.nom} a encaissé ${Math.round(cleanMontant).toLocaleString("fr-FR")} ${finalDevise} de votre caisse.`,
+        type: "encaissement"
+      }).catch(() => {});
+    }
+
+    const fullEnc = await Encaissement.findByPk(enc.id, {
+      include: [
+        { model: User, as: "employe", attributes: ["id", "nom", "email", "role", "deviseAutorisee"] },
+        { model: User, as: "creePar", attributes: ["id", "nom", "email", "role"] }
+      ]
+    });
+
+    purgeCache();
+    broadcast("encaissement_updated", { action: "create", encaissementId: enc.id, boutiqueId: req.boutiqueId });
+
+    const paysLabel = finalDevise === "FCFA" ? "Sénégal (FCFA)" : (finalDevise === "KMF" ? "Comores (KMF)" : finalDevise);
+    res.status(201).json({
+      ...fullEnc.toJSON(),
+      actionMessage: targetEmp
+        ? `Encaissement de ${Math.round(cleanMontant).toLocaleString("fr-FR")} ${finalDevise} effectué auprès de ${targetEmp.nom} !`
+        : `Encaissement global de ${Math.round(cleanMontant).toLocaleString("fr-FR")} ${finalDevise} enregistré pour ${paysLabel} !`
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/admin/encaissements/:id (Annulation / Suppression Admin)
+router.delete("/encaissements/:id", async (req, res, next) => {
+  try {
+    if (req.user.role !== "admin" && req.user.role !== "super_admin") {
+      return res.status(403).json({ message: "Seul l'administrateur peut supprimer un encaissement." });
+    }
+
+    const enc = await Encaissement.findOne({
+      where: { id: req.params.id, boutiqueId: req.boutiqueId }
+    });
+    if (!enc) {
+      return res.status(404).json({ message: "Encaissement introuvable." });
+    }
+
+    await enc.destroy();
+    purgeCache();
+    broadcast("encaissement_updated", { action: "delete", encaissementId: req.params.id, boutiqueId: req.boutiqueId });
+    res.json({ success: true, message: "Encaissement annulé et soldes réajustés avec succès." });
   } catch (err) {
     next(err);
   }

@@ -674,7 +674,7 @@ export default function Catalogue() {
               ? `Résultats pour « ${search} » (${displayedProducts.length})`
               : famille
               ? `${famille} (${displayedProducts.length})`
-              : `${displayedProducts.length} accessoire(s) disponible(s)`}
+              : `Il y a ${displayedProducts.length} article(s) disponible(s)`}
           </h2>
         )}
 

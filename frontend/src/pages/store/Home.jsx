@@ -579,7 +579,7 @@ export default function Home() {
 
       {/* 2. CATÉGORIES EN HAUT (TOUJOURS IMMÉDIATEMENT APRÈS LE BANNER) */}
       <div className="bs-section-title">
-        <h2>Catégories Accessoires Téléphonie</h2>
+        <h2>Nos différentes catégories</h2>
       </div>
       <div className="bs-cats">
         {safeCategories.map((c) => (

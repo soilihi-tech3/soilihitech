@@ -48,6 +48,7 @@ const SalesHistory = React.lazy(() => import("./pages/admin/SalesHistory.jsx"));
 const DemandesSpeciales = React.lazy(() => import("./pages/admin/DemandesSpeciales.jsx"));
 const Depenses = React.lazy(() => import("./pages/admin/Depenses.jsx"));
 const Epargne = React.lazy(() => import("./pages/admin/Epargne.jsx"));
+const Encaissements = React.lazy(() => import("./pages/admin/Encaissements.jsx"));
 
 const SuperAdmin = React.lazy(() => import("./pages/superadmin/SuperAdmin.jsx"));
 
@@ -164,6 +165,7 @@ export default function App() {
           <Route path="achats" element={<React.Suspense fallback={<div className="bs-admin-loading-spinner" />}><Achats /></React.Suspense>} />
           <Route path="fournisseurs" element={<React.Suspense fallback={<div className="bs-admin-loading-spinner" />}><Fournisseurs /></React.Suspense>} />
           <Route path="depenses" element={<ProtectedRoute roles={["admin", "employe", "super_admin"]}><React.Suspense fallback={<div className="bs-admin-loading-spinner" />}><Depenses /></React.Suspense></ProtectedRoute>} />
+          <Route path="encaissements" element={<ProtectedRoute roles={["admin", "employe", "super_admin"]}><React.Suspense fallback={<div className="bs-admin-loading-spinner" />}><Encaissements /></React.Suspense></ProtectedRoute>} />
           <Route path="epargne" element={<ProtectedRoute roles={["admin", "super_admin"]}><React.Suspense fallback={<div className="bs-admin-loading-spinner" />}><Epargne /></React.Suspense></ProtectedRoute>} />
           <Route path="unites" element={<React.Suspense fallback={<div className="bs-admin-loading-spinner" />}><UnitesVente /></React.Suspense>} />
           <Route path="marques" element={<React.Suspense fallback={<div className="bs-admin-loading-spinner" />}><AdminMarques /></React.Suspense>} />

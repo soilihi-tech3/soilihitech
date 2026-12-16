@@ -383,23 +383,25 @@ export default function Depenses() {
           />
         </div>
 
-        {/* Filter Employee */}
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <User size={15} color="var(--muted)" />
-          <select
-            className="bs-input"
-            value={filterEmployee}
-            onChange={(e) => setFilterEmployee(e.target.value)}
-            style={{ fontSize: 13, height: 38, minWidth: 160 }}
-          >
-            <option value="TOUS">Tous les employés</option>
-            {employees.map(emp => (
-              <option key={emp.id} value={emp.id}>
-                {emp.nom || emp.email} ({emp.role === "admin" ? "Admin" : "Employé"})
-              </option>
-            ))}
-          </select>
-        </div>
+        {/* Filter Employee (Admin uniquement — un employé ne voit que ses propres dépenses) */}
+        {isAdmin && (
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <User size={15} color="var(--muted)" />
+            <select
+              className="bs-input"
+              value={filterEmployee}
+              onChange={(e) => setFilterEmployee(e.target.value)}
+              style={{ fontSize: 13, height: 38, minWidth: 160 }}
+            >
+              <option value="TOUS">Tous les employés</option>
+              {employees.map(emp => (
+                <option key={emp.id} value={emp.id}>
+                  {emp.nom || emp.email} ({emp.role === "admin" ? "Admin" : "Employé"})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {/* Filter Currency (affiché uniquement si 2+ devises) */}
         {!assignedCurrency && !isSingleCurrency && (

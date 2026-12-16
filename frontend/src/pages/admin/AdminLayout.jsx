@@ -3,7 +3,7 @@ import { NavLink, Link, Outlet, useLocation, useNavigate, Navigate } from "react
 import { 
   LayoutDashboard, Package, ShoppingCart, Users, Store, LogOut, Layers, 
   PanelLeftClose, PanelLeftOpen, User, Image, LayoutGrid, CreditCard, 
-  ShoppingBag, Truck, Scale, History, Menu, X, ExternalLink, ArrowLeft, Clock, Lock, UserCheck, Sun, Moon, PhoneCall, Award, MessageCircle, ClipboardList, Smartphone, Receipt, PiggyBank
+  ShoppingBag, Truck, Scale, History, Menu, X, ExternalLink, ArrowLeft, Clock, Lock, UserCheck, Sun, Moon, PhoneCall, Award, MessageCircle, ClipboardList, Smartphone, Receipt, PiggyBank, Wallet
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { useCart } from "../../context/CartContext.jsx";
@@ -19,6 +19,7 @@ const ROUTE_MODULE_MAP = {
   "/admin/achats": { key: "achats", label: "Achats & Stocks" },
   "/admin/fournisseurs": { key: "fournisseurs", label: "Fournisseurs" },
   "/admin/depenses": { key: "depenses", label: "Dépenses" },
+  "/admin/encaissements": { key: "encaissements", label: "Encaissements" },
   "/admin/epargne": { key: "epargne", label: "Épargne" },
   "/admin/unites": { key: "unites", label: "Unités de vente" },
   "/admin/marques": { key: "marques", label: "Marques" },
@@ -94,6 +95,7 @@ export default function AdminLayout() {
     { to: "/admin/achats", label: "Achats & Stocks", icon: ShoppingBag, permKey: ["achats_stocks", "gerer_produits"], moduleKey: "achats" },
     { to: "/admin/fournisseurs", label: "Fournisseurs", icon: Truck, permKey: ["gerer_fournisseurs", "achats_stocks"], moduleKey: "fournisseurs" },
     { to: "/admin/depenses", label: "Dépenses", icon: Receipt, permKey: ["voir_depenses", "creer_depense", "modifier_depense", "supprimer_depense"], moduleKey: "depenses" },
+    { to: "/admin/encaissements", label: "Encaissements", icon: Wallet, allowEmployeAll: true },
     { to: "/admin/epargne", label: "Épargne", icon: PiggyBank, adminOnly: true, moduleKey: "epargne" },
     { to: "/admin/unites", label: "Unités de vente", icon: Scale, permKey: ["gerer_unites", "gerer_categories", "gerer_produits"], moduleKey: "unites" },
     { to: "/admin/avis", label: "Avis Clients WhatsApp", icon: MessageCircle, permKey: ["gerer_avis"], moduleKey: "avis" },
@@ -106,6 +108,7 @@ export default function AdminLayout() {
   const links = allLinks.filter(item => {
     if (user?.role === "admin" || user?.role === "super_admin") return true;
     if (item.adminOnly) return false;
+    if (item.allowEmployeAll) return true;
     if (!item.permKey) return false;
     const requiredKeys = Array.isArray(item.permKey) ? item.permKey : [item.permKey];
     return requiredKeys.some(pk => perms.includes(pk));

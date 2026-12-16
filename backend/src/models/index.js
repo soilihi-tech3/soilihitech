@@ -128,9 +128,17 @@ Saving.belongsTo(Boutique, { foreignKey: "boutiqueId" });
 User.hasMany(Saving, { foreignKey: "creeParId", as: "savingsCrees" });
 Saving.belongsTo(User, { foreignKey: "creeParId", as: "creePar" });
 
+const Encaissement = require("./Encaissement");
+Boutique.hasMany(Encaissement, { foreignKey: "boutiqueId", as: "encaissements" });
+Encaissement.belongsTo(Boutique, { foreignKey: "boutiqueId" });
+User.hasMany(Encaissement, { foreignKey: "creeParId", as: "encaissementsEffectues" });
+Encaissement.belongsTo(User, { foreignKey: "creeParId", as: "creePar" });
+User.hasMany(Encaissement, { foreignKey: "employeId", as: "encaissementsRecus" });
+Encaissement.belongsTo(User, { foreignKey: "employeId", as: "employe" });
+
 module.exports = { 
   sequelize, Boutique, User, Category, Product, Order, OrderItem, 
   Review, Notification, Famille, Fournisseur, UniteVente, Achat, Marque, EmailLog, RechargePlan,
-  Testimonial, CustomOrderRequest, PhoneBrand, PhoneModel, Expense, Saving
+  Testimonial, CustomOrderRequest, PhoneBrand, PhoneModel, Expense, Saving, Encaissement
 };
 

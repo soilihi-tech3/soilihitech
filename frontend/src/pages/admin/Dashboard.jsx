@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, PieChart, Pie, Cell, AreaChart, Area, Legend } from "recharts";
-import { TrendingUp, ShoppingBag, AlertTriangle, Layers, DollarSign, Package, Users, Star, UserCheck, CheckCircle2, Clock, CheckCircle, PiggyBank, Receipt, Store, Globe } from "lucide-react";
+import { TrendingUp, ShoppingBag, AlertTriangle, Layers, DollarSign, Package, Users, Star, UserCheck, CheckCircle2, Clock, CheckCircle, PiggyBank, Receipt, Store, Globe, Wallet, ArrowDownLeft } from "lucide-react";
 import api from "../../api";
 import Stars from "../../components/Stars.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
@@ -117,6 +117,7 @@ export default function Dashboard() {
         t === "category_updated" ||
         t === "expense_updated" ||
         t === "saving_updated" ||
+        t === "encaissement_updated" ||
         t === "boutique_updated" ||
         t === "user_registered"
       ) {
@@ -151,17 +152,38 @@ export default function Dashboard() {
   // ── 1. DASHBOARD SPÉCIFIQUE À L'EMPLOYÉ ──
   if (data.isEmploye || user?.role === "employe") {
     const listCmds = data.mesCommandes || [];
+    const empEncaissements = data.mesEncaissements || [];
+    const empCaisseMap = data.caisseParDevise || {};
+    const empPrimaryCur = data.primaryDevise || storeDevise;
+    const empMainCaisse = empCaisseMap[empPrimaryCur] || {
+      ventesEncaissees: data.monChiffreAffaires || 0,
+      depenses: data.mesDepensesTotal || 0,
+      dejaEncaisse: data.monTotalRemisAdmin || 0,
+      resteEnCaisse: data.monResteEnCaisse ?? (data.monChiffreAffaires || 0)
+    };
 
     return (
       <>
-        <div style={{ marginBottom: 24 }}>
-          <div style={{ display: "inline-block", background: "var(--forest-light)", color: "var(--forest)", padding: "4px 12px", borderRadius: 20, fontSize: 12, fontWeight: 700, marginBottom: 6 }}>
-            Espace Opérationnel Employé
+        <div style={{ marginBottom: 24, display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 12 }}>
+          <div>
+            <div style={{ display: "inline-block", background: "var(--forest-light)", color: "var(--forest)", padding: "4px 12px", borderRadius: 20, fontSize: 12, fontWeight: 700, marginBottom: 6 }}>
+              Espace Opérationnel Employé
+            </div>
+            <h1 style={{ fontSize: "clamp(20px, 4vw, 26px)", margin: 0, color: "var(--forest-dark)" }}>Mon Tableau de bord & Activités</h1>
+            <p style={{ margin: "4px 0 0", color: "var(--muted)", fontSize: 14 }}>
+              Bonjour {user?.nom}, voici votre chiffre d'affaires, votre reste en caisse et vos remises chez {boutique?.nom || "la boutique"}.
+            </p>
           </div>
-          <h1 style={{ fontSize: "clamp(20px, 4vw, 26px)", margin: 0, color: "var(--forest-dark)" }}>Mon Tableau de bord & Activités</h1>
-          <p style={{ margin: "4px 0 0", color: "var(--muted)", fontSize: 14 }}>
-            Bonjour {user?.nom}, voici un récapitulatif de votre chiffre d'affaires et de vos commandes chez {boutique?.nom || "la boutique"}.
-          </p>
+          <Link
+            to="/admin/encaissements"
+            style={{
+              display: "inline-flex", alignItems: "center", gap: 8,
+              padding: "9px 16px", borderRadius: 12, background: "var(--forest)", color: "#fff",
+              textDecoration: "none", fontWeight: 700, fontSize: 13
+            }}
+          >
+            <Wallet size={16} /> Voir mes encaissements
+          </Link>
         </div>
 
         <div className="bs-dashboard-kpi-grid">
@@ -172,8 +194,23 @@ export default function Dashboard() {
                 <TrendingUp size={18} />
               </div>
             </div>
-            <div style={{ fontSize: "clamp(17px, 3.8vw, 22px)", fontWeight: 800, color: "var(--ink)", wordBreak: "break-word" }}>{formatPrice(data.monChiffreAffaires || 0, storeDevise)}</div>
+            <div style={{ fontSize: "clamp(17px, 3.8vw, 22px)", fontWeight: 800, color: "var(--ink)", wordBreak: "break-word" }}>{formatPrice(data.monChiffreAffaires || 0, empPrimaryCur)}</div>
             <div style={{ fontSize: 11.5, color: "var(--muted)" }}>Commandes traitées</div>
+          </div>
+
+          <div className="bs-panel bs-dashboard-kpi-card" style={{ padding: 18, display: "flex", flexDirection: "column", gap: 8, border: "1.5px solid #BBF7D0" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <span style={{ color: "#15803D", fontSize: 11.5, fontWeight: 800, textTransform: "uppercase" }}>Reste en caisse</span>
+              <div style={{ background: "#DCFCE7", padding: 6, borderRadius: 8, color: "#15803D" }}>
+                <Wallet size={18} />
+              </div>
+            </div>
+            <div style={{ fontSize: "clamp(17px, 3.8vw, 22px)", fontWeight: 900, color: "#15803D", wordBreak: "break-word" }}>
+              {formatPrice(empMainCaisse.resteEnCaisse || 0, empPrimaryCur)}
+            </div>
+            <div style={{ fontSize: 11, color: "var(--muted)" }}>
+              Déjà remis à l'Admin : <strong>{formatPrice(empMainCaisse.dejaEncaisse || 0, empPrimaryCur)}</strong>
+            </div>
           </div>
 
           <div className="bs-panel bs-dashboard-kpi-card" style={{ padding: 18, display: "flex", flexDirection: "column", gap: 8 }}>
@@ -197,17 +234,58 @@ export default function Dashboard() {
             <div style={{ fontSize: "clamp(17px, 3.8vw, 22px)", fontWeight: 800, color: "var(--ink)" }}>{data.nbMesCommandesEnCours || 0}</div>
             <div style={{ fontSize: 11.5, color: "var(--muted)" }}>En cours de traitement</div>
           </div>
+        </div>
 
-          <div className="bs-panel bs-dashboard-kpi-card" style={{ padding: 18, display: "flex", flexDirection: "column", gap: 8 }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <span style={{ color: "var(--muted)", fontSize: 11.5, fontWeight: 700, textTransform: "uppercase" }}>Total Assignations</span>
-              <div style={{ background: "var(--forest-light)", padding: 6, borderRadius: 8, color: "var(--forest)" }}>
-                <ShoppingBag size={18} />
+        {/* HISTORIQUE DES ENCAISSEMENTS DE L'EMPLOYÉ */}
+        <div className="bs-panel" style={{ padding: "18px 20px", marginBottom: 20 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: 16, color: "var(--forest-dark)", display: "flex", alignItems: "center", gap: 8 }}>
+                <Wallet size={17} color="var(--forest)" /> Mon Historique d'Encaissements (Remises à l'Admin)
+              </h3>
+              <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 2 }}>
+                Montants récupérés par l'administrateur avec date et heure exactes.
               </div>
             </div>
-            <div style={{ fontSize: "clamp(17px, 3.8vw, 22px)", fontWeight: 800, color: "var(--ink)" }}>{data.nbMesCommandes || 0}</div>
-            <div style={{ fontSize: 11.5, color: "var(--muted)" }}>Total des commandes</div>
+            <Link to="/admin/encaissements" style={{ fontSize: 12.5, fontWeight: 700, color: "var(--forest)", textDecoration: "none" }}>
+              Tout voir →
+            </Link>
           </div>
+
+          {empEncaissements.length === 0 ? (
+            <div style={{ padding: "16px 0", color: "var(--muted)", fontSize: 13 }}>
+              Aucun encaissement enregistré pour votre caisse pour le moment.
+            </div>
+          ) : (
+            <div style={{ overflowX: "auto" }}>
+              <table className="bs-table" style={{ width: "100%", minWidth: 520 }}>
+                <thead>
+                  <tr>
+                    <th>Date & Heure</th>
+                    <th>Montant remis</th>
+                    <th>Encaissé par</th>
+                    <th>Notes</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {empEncaissements.slice(0, 5).map((enc) => {
+                    const dt = new Date(enc.dateEncaissement || enc.createdAt);
+                    const dtLabel = Number.isNaN(dt.getTime())
+                      ? "—"
+                      : `${dt.toLocaleDateString("fr-FR", { day: "2-digit", month: "short", year: "numeric" })} à ${dt.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
+                    return (
+                      <tr key={enc.id}>
+                        <td style={{ fontWeight: 700, fontSize: 13 }}>{dtLabel}</td>
+                        <td style={{ fontWeight: 900, color: "#059669" }}>{formatPrice(enc.montant, enc.devise)}</td>
+                        <td style={{ fontSize: 13 }}>{enc.creePar?.nom || "Administrateur"}</td>
+                        <td style={{ fontSize: 12.5, color: "var(--muted)" }}>{enc.notes || "—"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
 
         <div className="bs-panel" style={{ padding: "20px 20px" }}>
@@ -347,6 +425,18 @@ export default function Dashboard() {
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <Link
+            to="/admin/encaissements"
+            style={{
+              display: "inline-flex", alignItems: "center", gap: 7,
+              padding: "8px 14px", borderRadius: 10, fontSize: 12.5, fontWeight: 800,
+              border: "1.5px solid #86EFAC", background: "#F0FDF4", color: "#15803D",
+              textDecoration: "none", transition: "all 0.15s ease"
+            }}
+          >
+            <Wallet size={15} /> Encaissements
+          </Link>
+
           {/* BOUTON VUE GLOBALE MULTI-BOUTIQUES (SI L'ADMIN GÈRE PLUSIEURS BOUTIQUES) */}
           {isMultiBoutiqueAdmin && (
             <button
@@ -608,6 +698,46 @@ export default function Dashboard() {
                   </div>
                 </div>
               </div>
+            );
+          })}
+
+          {/* 1b. ARGENT RESTANT EN CAISSE PAR PAYS / DEVISE (DIMINUE LORS DES ENCAISSEMENTS) */}
+          {activeCurrenciesList.map((cur) => {
+            const st = getCurrencyStats(cur.code);
+            const caisseReste = st.caisseRestante !== undefined
+              ? st.caisseRestante
+              : ((st.chiffreAffaires || 0) - (st.depenses || 0));
+            return (
+              <Link
+                to="/admin/encaissements"
+                key={`caisse-${cur.code}`}
+                style={{
+                  background: "var(--card)", border: "1.5px solid #BBF7D0", borderRadius: 16, padding: "14px 16px",
+                  position: "relative", overflow: "hidden", display: "flex", flexDirection: "column", justifyContent: "space-between",
+                  boxShadow: "0 2px 8px rgba(5,150,105,0.06)", textDecoration: "none"
+                }}
+              >
+                <div style={{ position: "absolute", right: -12, top: -12, width: 60, height: 60, borderRadius: "50%", background: "rgba(16,185,129,0.10)", pointerEvents: "none" }} />
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 10 }}>
+                  <div style={{ width: 34, height: 34, borderRadius: 10, background: "#DCFCE7", color: "#15803D", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    <Wallet size={17} />
+                  </div>
+                  <span style={{ fontSize: 10.5, fontWeight: 800, color: "#15803D", background: "#ECFDF5", padding: "3px 8px", borderRadius: 999, display: "inline-flex", alignItems: "center", gap: 3 }}>
+                    <ArrowDownLeft size={12} /> Encaisser
+                  </span>
+                </div>
+                <div>
+                  <div style={{ fontSize: 20, fontWeight: 900, color: caisseReste > 0 ? "#15803D" : "var(--ink)", letterSpacing: "-0.02em" }}>
+                    {formatPrice(caisseReste, cur.code)}
+                  </div>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: "var(--ink)", marginTop: 2 }}>
+                    Reste en caisse ({cur.label})
+                  </div>
+                  <div style={{ fontSize: 10, color: "var(--muted)", marginTop: 3 }}>
+                    Déjà encaissé : -{formatPrice(st.totalEncaisseAdmin || 0, cur.code)}
+                  </div>
+                </div>
+              </Link>
             );
           })}
 
