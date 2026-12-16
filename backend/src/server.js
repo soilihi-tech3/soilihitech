@@ -440,12 +440,22 @@ async function ensureColumns() {
       "ALTER TABLE orders ADD COLUMN date_echeance DATE NULL;",
       "ALTER TABLE custom_order_requests ADD COLUMN statut_achat VARCHAR(50) DEFAULT 'non_achete';",
       "CREATE TABLE IF NOT EXISTS expenses (id INT AUTO_INCREMENT PRIMARY KEY, boutiqueId INT NOT NULL, creeParId INT NULL, titre VARCHAR(255) NOT NULL, montant DECIMAL(12, 2) NOT NULL DEFAULT 0, devise VARCHAR(10) DEFAULT 'KMF', categorie VARCHAR(50) DEFAULT 'autre', dateDepense DATETIME DEFAULT CURRENT_TIMESTAMP, beneficiaire VARCHAR(255) NULL, moyenPaiement VARCHAR(50) DEFAULT 'especes', notes TEXT NULL, justificatifUrl TEXT NULL, createdAt DATETIME DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);",
-      "CREATE TABLE IF NOT EXISTS savings (id INT AUTO_INCREMENT PRIMARY KEY, boutiqueId INT NOT NULL, creeParId INT NULL, type VARCHAR(20) DEFAULT 'depot', montant DECIMAL(12, 2) NOT NULL DEFAULT 0, devise VARCHAR(10) DEFAULT 'KMF', dateOperation DATETIME DEFAULT CURRENT_TIMESTAMP, compte VARCHAR(100) NULL, reference VARCHAR(100) NULL, notes TEXT NULL, createdAt DATETIME DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);",
-      "CREATE TABLE IF NOT EXISTS encaissements (id INT AUTO_INCREMENT PRIMARY KEY, boutiqueId INT NOT NULL, creeParId INT NULL, employeId INT NULL, mode VARCHAR(20) DEFAULT 'global', montant DECIMAL(12, 2) NOT NULL DEFAULT 0, devise VARCHAR(10) DEFAULT 'KMF', moyenRemise VARCHAR(50) DEFAULT 'especes', dateEncaissement DATETIME DEFAULT CURRENT_TIMESTAMP, notes TEXT NULL, createdAt DATETIME DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);"
+      "CREATE TABLE IF NOT EXISTS savings (id INT AUTO_INCREMENT PRIMARY KEY, boutiqueId INT NOT NULL, creeParId INT NULL, type VARCHAR(20) DEFAULT 'depot', montant DECIMAL(12, 2) NOT NULL DEFAULT 0, devise VARCHAR(10) DEFAULT 'KMF', dateOperation DATETIME DEFAULT CURRENT_TIMESTAMP, compte VARCHAR(100) NULL, reference VARCHAR(100) NULL, notes TEXT NULL, createdAt DATETIME DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);"
     ];
 
     for (const q of alterQueries) {
       await sequelize.query(q).catch(() => {});
+    }
+
+    // Réparation automatique de la table encaissements si créée en camelCase au lieu de snake_case
+    try {
+      const tableEnc = await queryInterface.describeTable("encaissements");
+      if (tableEnc && !tableEnc["boutique_id"]) {
+        console.log("[MIGRATION] Mise à jour de la table encaissements vers le format snake_case...");
+        await sequelize.query("DROP TABLE IF EXISTS encaissements;");
+      }
+    } catch (e) {
+      // Table non existante : sequelize.sync() la créera proprement
     }
   } catch (err) {
     console.warn("[MIGRATION WARNING]:", err.message);
