@@ -148,7 +148,7 @@ function getOrderEncaisseAmount(o) {
   return totalNum;
 }
 
-async function computeBoutiqueFinancials(boutiqueId, { excludeSavingId = null, excludeExpenseId = null } = {}) {
+async function computeBoutiqueFinancials(boutiqueId, { excludeSavingId = null, excludeExpenseId = null, excludeEncaissementId = null } = {}) {
   const boutiqueObj = await Boutique.findByPk(boutiqueId);
   const devisesDisponibles = normalizeBoutiqueCurrencies(boutiqueObj);
   const primaryDevise = boutiqueObj?.devise ? String(boutiqueObj.devise).trim().toUpperCase() : (devisesDisponibles[0] || "KMF");
@@ -276,8 +276,12 @@ async function computeBoutiqueFinancials(boutiqueId, { excludeSavingId = null, e
   const totalEpargneFCFA = totalDepotsFCFA - totalRetraitsFCFA;
 
   // Encaissements (remises de caisse récupérées par l'admin par devise)
+  const encWhereAll = { boutiqueId };
+  if (excludeEncaissementId) {
+    encWhereAll.id = { [Op.ne]: excludeEncaissementId };
+  }
   const allEncaissements = await Encaissement.findAll({
-    where: { boutiqueId },
+    where: encWhereAll,
     include: [
       { model: User, as: "employe", attributes: ["id", "nom", "email", "role", "deviseAutorisee"] },
       { model: User, as: "creePar", attributes: ["id", "nom", "email"] }
@@ -3841,6 +3845,92 @@ router.post("/encaissements", async (req, res, next) => {
   }
 });
 
+// PUT /api/admin/encaissements/:id (Modification Admin)
+router.put("/encaissements/:id", async (req, res, next) => {
+  try {
+    if (req.user.role !== "admin" && req.user.role !== "super_admin") {
+      return res.status(403).json({ message: "Seul l'administrateur peut modifier un encaissement." });
+    }
+
+    const enc = await Encaissement.findOne({
+      where: { id: Number(req.params.id), boutiqueId: req.boutiqueId }
+    });
+    if (!enc) {
+      return res.status(404).json({ message: "Encaissement introuvable." });
+    }
+
+    const { mode, employeId, montant, devise, moyenRemise, dateEncaissement, notes } = req.body;
+    const cleanMontant = montant !== undefined ? Number(montant) : Number(enc.montant);
+    if (!cleanMontant || cleanMontant <= 0) {
+      return res.status(400).json({ message: "Le montant à encaisser doit être supérieur à 0." });
+    }
+
+    const fin = await computeBoutiqueFinancials(req.boutiqueId, { excludeEncaissementId: enc.id });
+    const reqDev = devise ? String(devise).trim().toUpperCase() : enc.devise;
+    let finalDevise = reqDev === "XOF" ? "FCFA" : (reqDev || fin.primaryDevise);
+
+    const requestedMode = mode !== undefined ? mode : enc.mode;
+    const requestedEmpId = employeId !== undefined ? employeId : enc.employeId;
+    const finalMode = (requestedMode === "employe" && requestedEmpId) ? "employe" : "global";
+
+    let targetEmp = null;
+    if (finalMode === "employe") {
+      targetEmp = await User.findOne({
+        where: { id: Number(requestedEmpId), boutiqueId: req.boutiqueId }
+      });
+      if (!targetEmp) {
+        return res.status(404).json({ message: "Employé introuvable dans cette boutique." });
+      }
+      if (targetEmp.deviseAutorisee && targetEmp.deviseAutorisee !== "TOUTES") {
+        finalDevise = targetEmp.deviseAutorisee === "XOF" ? "FCFA" : targetEmp.deviseAutorisee;
+      }
+
+      const [empSummary] = computeEmployeeCashBreakdown(fin, [targetEmp]);
+      const empDispo = Number(empSummary?.parDevise?.[finalDevise]?.resteEnCaisse || 0);
+      if (cleanMontant > empDispo + 0.01) {
+        return res.status(400).json({
+          message: `Modification refusée : ${targetEmp.nom} n'a que ${Math.round(Math.max(0, empDispo)).toLocaleString("fr-FR")} ${finalDevise} disponible(s) en caisse.`
+        });
+      }
+    } else {
+      const globalDispo = Number(fin.statsByCurrency?.[finalDevise]?.caisseRestante || 0);
+      const paysLabel = finalDevise === "FCFA" ? "Sénégal (FCFA)" : (finalDevise === "KMF" ? "Comores (KMF)" : finalDevise);
+      if (cleanMontant > globalDispo + 0.01) {
+        return res.status(400).json({
+          message: `Modification refusée : il ne reste que ${Math.round(Math.max(0, globalDispo)).toLocaleString("fr-FR")} ${finalDevise} en caisse pour ${paysLabel}.`
+        });
+      }
+    }
+
+    enc.mode = finalMode;
+    enc.employeId = targetEmp ? targetEmp.id : null;
+    enc.montant = cleanMontant;
+    enc.devise = finalDevise;
+    if (moyenRemise !== undefined) enc.moyenRemise = moyenRemise || "especes";
+    if (dateEncaissement !== undefined) enc.dateEncaissement = dateEncaissement ? new Date(dateEncaissement) : enc.dateEncaissement;
+    if (notes !== undefined) enc.notes = notes ? String(notes).trim() : null;
+
+    await enc.save();
+
+    const fullEnc = await Encaissement.findByPk(enc.id, {
+      include: [
+        { model: User, as: "employe", attributes: ["id", "nom", "email", "role", "deviseAutorisee"] },
+        { model: User, as: "creePar", attributes: ["id", "nom", "email", "role"] }
+      ]
+    });
+
+    purgeCache();
+    broadcast("encaissement_updated", { action: "update", encaissementId: enc.id, boutiqueId: req.boutiqueId });
+
+    res.json({
+      ...fullEnc.toJSON(),
+      actionMessage: `Encaissement modifié (${Math.round(cleanMontant).toLocaleString("fr-FR")} ${finalDevise}) et soldes mis à jour !`
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // DELETE /api/admin/encaissements/:id (Annulation / Suppression Admin)
 router.delete("/encaissements/:id", async (req, res, next) => {
   try {
@@ -3849,7 +3939,7 @@ router.delete("/encaissements/:id", async (req, res, next) => {
     }
 
     const enc = await Encaissement.findOne({
-      where: { id: req.params.id, boutiqueId: req.boutiqueId }
+      where: { id: Number(req.params.id), boutiqueId: req.boutiqueId }
     });
     if (!enc) {
       return res.status(404).json({ message: "Encaissement introuvable." });
@@ -3857,8 +3947,8 @@ router.delete("/encaissements/:id", async (req, res, next) => {
 
     await enc.destroy();
     purgeCache();
-    broadcast("encaissement_updated", { action: "delete", encaissementId: req.params.id, boutiqueId: req.boutiqueId });
-    res.json({ success: true, message: "Encaissement annulé et soldes réajustés avec succès." });
+    broadcast("encaissement_updated", { action: "delete", encaissementId: Number(req.params.id), boutiqueId: req.boutiqueId });
+    res.json({ success: true, message: "Encaissement supprimé et soldes réajustés avec succès." });
   } catch (err) {
     next(err);
   }

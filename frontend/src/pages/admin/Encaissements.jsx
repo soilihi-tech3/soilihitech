@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { toast } from "react-hot-toast";
 import {
-  Wallet, PlusCircle, Globe, User, Calendar, Clock, Trash2,
-  CheckCircle2, AlertCircle, X, RefreshCw, ArrowDownLeft, Filter
+  Wallet, PlusCircle, Globe, User, Calendar, Clock, Trash2, Pencil,
+  CheckCircle2, AlertCircle, X, RefreshCw, ArrowDownLeft, TrendingUp
 } from "lucide-react";
 import api from "../../api";
 import { useAuth } from "../../context/AuthContext.jsx";
@@ -55,8 +55,11 @@ export default function Encaissements() {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
 
-  // Modal création encaissement
+  // Modal création / modification & suppression
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingEnc, setEditingEnc] = useState(null);
+  const [deleteConfirmEnc, setDeleteConfirmEnc] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [erreur, setErreur] = useState("");
   const [form, setForm] = useState({
@@ -121,6 +124,7 @@ export default function Encaissements() {
 
   function openModal({ mode = "global", employeId = "", devise = "" } = {}) {
     const defaultCur = devise || boutiqueCurrencies[0]?.code || "KMF";
+    setEditingEnc(null);
     setErreur("");
     setForm({
       mode,
@@ -134,6 +138,22 @@ export default function Encaissements() {
     setModalOpen(true);
   }
 
+  function openEditModal(enc) {
+    setEditingEnc(enc);
+    setErreur("");
+    const dt = enc.dateEncaissement || enc.createdAt ? new Date(enc.dateEncaissement || enc.createdAt) : new Date();
+    setForm({
+      mode: enc.mode === "employe" && enc.employeId ? "employe" : "global",
+      employeId: enc.employeId ? String(enc.employeId) : "",
+      devise: enc.devise || boutiqueCurrencies[0]?.code || "KMF",
+      montant: String(Number(enc.montant || 0)),
+      moyenRemise: enc.moyenRemise || "especes",
+      dateEncaissement: Number.isNaN(dt.getTime()) ? toLocalDateTimeInput() : toLocalDateTimeInput(dt),
+      notes: enc.notes || ""
+    });
+    setModalOpen(true);
+  }
+
   // Solde max disponible selon le mode + employé + devise sélectionnés dans la modale
   const selectedEmpObj = form.mode === "employe" && form.employeId
     ? employeesSummary.find((e) => String(e.id) === String(form.employeId))
@@ -143,9 +163,19 @@ export default function Encaissements() {
     ? (selectedEmpObj.deviseAutorisee === "XOF" ? "FCFA" : selectedEmpObj.deviseAutorisee)
     : form.devise;
 
-  const maxDisponible = form.mode === "employe"
+  const baseMaxDisponible = form.mode === "employe"
     ? Number(selectedEmpObj?.parDevise?.[effectiveModalDevise]?.resteEnCaisse || 0)
     : Number(globalParDevise?.[effectiveModalDevise]?.caisseRestante || 0);
+
+  // En modification, le montant déjà enregistré sur cet encaissement redevient disponible pour le calcul
+  const editCreditBack = editingEnc && String(editingEnc.devise).toUpperCase() === String(effectiveModalDevise).toUpperCase() && (
+    form.mode === "global" ||
+    (form.mode === "employe" && String(editingEnc.employeId || "") === String(form.employeId || ""))
+  )
+    ? Number(editingEnc.montant || 0)
+    : 0;
+
+  const maxDisponible = baseMaxDisponible + editCreditBack;
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -171,30 +201,48 @@ export default function Encaissements() {
         dateEncaissement: form.dateEncaissement ? new Date(form.dateEncaissement).toISOString() : new Date().toISOString(),
         notes: form.notes
       };
-      const res = await api.post("/admin/encaissements", payload);
-      toast.success(res.data?.actionMessage || "Encaissement enregistré !");
+      const res = editingEnc
+        ? await api.put(`/admin/encaissements/${editingEnc.id}`, payload)
+        : await api.post("/admin/encaissements", payload);
+      toast.success(res.data?.actionMessage || (editingEnc ? "Encaissement modifié !" : "Encaissement enregistré !"));
       setModalOpen(false);
+      setEditingEnc(null);
       loadEncaissements();
     } catch (err) {
-      setErreur(err.response?.data?.message || "Erreur lors de l'encaissement.");
+      setErreur(err.response?.data?.message || "Erreur lors de l'enregistrement.");
     } finally {
       setSubmitting(false);
     }
   }
 
-  async function handleDelete(enc) {
-    const label = enc.employe ? enc.employe.nom : `Global (${enc.devise})`;
-    if (!window.confirm(`Annuler cet encaissement de ${formatPrice(enc.montant, enc.devise)} (${label}) ? Le solde sera recrédité automatiquement.`)) {
-      return;
-    }
+  async function confirmDeleteEncaissement() {
+    if (!deleteConfirmEnc) return;
+    setDeleting(true);
     try {
-      const res = await api.delete(`/admin/encaissements/${enc.id}`);
-      toast.success(res.data?.message || "Encaissement annulé !");
+      const res = await api.delete(`/admin/encaissements/${deleteConfirmEnc.id}`);
+      toast.success(res.data?.message || "Encaissement supprimé !");
+      setEncaissements((prev) => prev.filter((item) => item.id !== deleteConfirmEnc.id));
+      setDeleteConfirmEnc(null);
       loadEncaissements();
     } catch (err) {
-      toast.error(err.response?.data?.message || "Impossible d'annuler cet encaissement.");
+      toast.error(err.response?.data?.message || "Impossible de supprimer cet encaissement.");
+    } finally {
+      setDeleting(false);
     }
   }
+
+  // Totaux KPI des encaissements affichés (réagit aux filtres source / devise / dates)
+  const totalsByCurrency = {};
+  encaissements.forEach((enc) => {
+    const dev = enc.devise === "XOF" ? "FCFA" : String(enc.devise || "KMF").toUpperCase();
+    if (!totalsByCurrency[dev]) totalsByCurrency[dev] = { montant: 0, count: 0 };
+    totalsByCurrency[dev].montant += Number(enc.montant || 0);
+    totalsByCurrency[dev].count += 1;
+  });
+
+  const kpiCurrencies = filterDevise !== "TOUTES"
+    ? boutiqueCurrencies.filter((c) => c.code === filterDevise)
+    : boutiqueCurrencies;
 
   const paginated = encaissements.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
@@ -441,6 +489,79 @@ export default function Encaissements() {
         </div>
       )}
 
+      {/* KPI MONTANT TOTAL DES ENCAISSEMENTS (RÉAGIT AUX FILTRES) */}
+      <div style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
+        gap: 14,
+        marginBottom: 18
+      }}>
+        <div style={{
+          background: "var(--card)",
+          border: "1.5px solid var(--line)",
+          borderRadius: 16,
+          padding: "16px 20px",
+          display: "flex",
+          alignItems: "center",
+          gap: 14,
+          boxShadow: "0 2px 8px rgba(15, 23, 42, 0.03)"
+        }}>
+          <div style={{
+            width: 44, height: 44, borderRadius: 12,
+            background: "#EFF6FF", color: "#1D4ED8",
+            display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0
+          }}>
+            <Wallet size={21} />
+          </div>
+          <div>
+            <div style={{ fontSize: 11.5, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase" }}>
+              Nombre d'encaissements
+            </div>
+            <div style={{ fontSize: 22, fontWeight: 900, color: "var(--ink)", marginTop: 2 }}>
+              {encaissements.length} <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--muted)" }}>opération(s)</span>
+            </div>
+          </div>
+        </div>
+
+        {(kpiCurrencies.length > 0 ? kpiCurrencies : boutiqueCurrencies).map((cur) => {
+          const t = totalsByCurrency[cur.code] || { montant: 0, count: 0 };
+          return (
+            <div
+              key={`tot-enc-${cur.code}`}
+              style={{
+                background: "var(--card)",
+                border: "1.5px solid #BBF7D0",
+                borderRadius: 16,
+                padding: "16px 20px",
+                display: "flex",
+                alignItems: "center",
+                gap: 14,
+                boxShadow: "0 2px 8px rgba(5, 150, 105, 0.05)"
+              }}
+            >
+              <div style={{
+                width: 44, height: 44, borderRadius: 12,
+                background: "#DCFCE7", color: "#15803D",
+                display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0
+              }}>
+                <TrendingUp size={21} />
+              </div>
+              <div>
+                <div style={{ fontSize: 11.5, fontWeight: 800, color: "#15803D", textTransform: "uppercase" }}>
+                  Total Encaissé ({cur.label})
+                </div>
+                <div style={{ fontSize: 22, fontWeight: 900, color: "#059669", marginTop: 2 }}>
+                  {formatPrice(t.montant, cur.code)}
+                </div>
+                <div style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 2 }}>
+                  {t.count} encaissement(s) affiché(s)
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
       {/* HISTORIQUE COMPLET DES ENCAISSEMENTS (AVEC DATE ET HEURE) */}
       <div className="bs-panel" style={{ padding: 0 }}>
         <div style={{ padding: "16px 20px", borderBottom: "1px solid var(--line)", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
@@ -561,15 +682,32 @@ export default function Encaissements() {
                     </td>
                     {isAdmin && (
                       <td style={{ textAlign: "right" }}>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(enc)}
-                          className="bs-icon-btn"
-                          style={{ color: "#DC2626" }}
-                          title="Annuler / Supprimer cet encaissement"
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        <div style={{ display: "inline-flex", gap: 6, justifyContent: "flex-end" }}>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(enc)}
+                            title="Modifier cet encaissement"
+                            style={{
+                              padding: "6px 8px", borderRadius: 8, border: "1px solid var(--line)",
+                              background: "#fff", color: "#1D4ED8", cursor: "pointer",
+                              display: "inline-flex", alignItems: "center", justifyContent: "center"
+                            }}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteConfirmEnc(enc)}
+                            title="Supprimer cet encaissement"
+                            style={{
+                              padding: "6px 8px", borderRadius: 8, border: "1px solid #FECACA",
+                              background: "#FEF2F2", color: "#DC2626", cursor: "pointer",
+                              display: "inline-flex", alignItems: "center", justifyContent: "center"
+                            }}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -591,7 +729,7 @@ export default function Encaissements() {
       {/* MODAL NOUVEL ENCAISSEMENT (ADMIN) */}
       {isAdmin && modalOpen && (
         <div
-          onClick={() => !submitting && setModalOpen(false)}
+          onClick={() => !submitting && (setModalOpen(false), setEditingEnc(null))}
           style={{
             position: "fixed", inset: 0, zIndex: 1000,
             background: "rgba(15, 23, 42, 0.55)", backdropFilter: "blur(4px)",
@@ -608,9 +746,9 @@ export default function Encaissements() {
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, borderBottom: "1px solid var(--line)", paddingBottom: 12 }}>
               <h2 style={{ margin: 0, fontSize: 19, color: "var(--forest-dark)", display: "flex", alignItems: "center", gap: 8 }}>
-                <Wallet size={20} color="var(--forest)" /> Effectuer un Encaissement
+                <Wallet size={20} color="var(--forest)" /> {editingEnc ? "Modifier l'encaissement" : "Effectuer un Encaissement"}
               </h2>
-              <button type="button" onClick={() => !submitting && setModalOpen(false)} style={{ background: "none", border: "none", cursor: "pointer" }}>
+              <button type="button" onClick={() => !submitting && (setModalOpen(false), setEditingEnc(null))} style={{ background: "none", border: "none", cursor: "pointer" }}>
                 <X size={20} />
               </button>
             </div>
@@ -777,7 +915,7 @@ export default function Encaissements() {
                 <button
                   type="button"
                   disabled={submitting}
-                  onClick={() => setModalOpen(false)}
+                  onClick={() => (setModalOpen(false), setEditingEnc(null))}
                   style={{ flex: 1, padding: "11px", borderRadius: 12, border: "1px solid var(--line)", background: "#fff", fontWeight: 700, cursor: "pointer" }}
                 >
                   Annuler
@@ -788,10 +926,71 @@ export default function Encaissements() {
                   className="bs-btn-primary"
                   style={{ flex: 2, padding: "11px 18px", borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
                 >
-                  <CheckCircle2 size={16} /> {submitting ? "Enregistrement..." : "Valider l'encaissement"}
+                  <CheckCircle2 size={16} /> {submitting ? "Enregistrement..." : editingEnc ? "Enregistrer la modification" : "Valider l'encaissement"}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL CONFIRMATION SUPPRESSION ENCAISSEMENT */}
+      {isAdmin && deleteConfirmEnc && (
+        <div
+          onClick={() => !deleting && setDeleteConfirmEnc(null)}
+          style={{
+            position: "fixed", inset: 0, zIndex: 1100,
+            background: "rgba(15, 23, 42, 0.58)", backdropFilter: "blur(4px)",
+            display: "flex", alignItems: "center", justifyContent: "center", padding: 16
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: "var(--card, #fff)", borderRadius: 18, padding: 24,
+              maxWidth: 420, width: "100%",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.24)"
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+              <div style={{ width: 42, height: 42, borderRadius: 12, background: "#FEE2E2", color: "#DC2626", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                <Trash2 size={20} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 17, color: "var(--ink)" }}>Supprimer cet encaissement ?</h3>
+                <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 2 }}>
+                  {deleteConfirmEnc.employe ? `Employé : ${deleteConfirmEnc.employe.nom}` : `Global (${deleteConfirmEnc.devise})`}
+                </div>
+              </div>
+            </div>
+
+            <p style={{ fontSize: 13.5, color: "var(--ink)", lineHeight: 1.5, margin: "0 0 18px" }}>
+              Montant : <strong style={{ color: "#DC2626" }}>{formatPrice(deleteConfirmEnc.montant, deleteConfirmEnc.devise)}</strong>.
+              <br />
+              La caisse sera automatiquement recréditée de ce montant.
+            </p>
+
+            <div style={{ display: "flex", gap: 10 }}>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteConfirmEnc(null)}
+                style={{ flex: 1, padding: "10px", borderRadius: 10, border: "1px solid var(--line)", background: "#fff", fontWeight: 700, cursor: "pointer" }}
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={confirmDeleteEncaissement}
+                style={{
+                  flex: 1, padding: "10px", borderRadius: 10, border: "none",
+                  background: "#DC2626", color: "#fff", fontWeight: 800, cursor: deleting ? "wait" : "pointer"
+                }}
+              >
+                {deleting ? "Suppression..." : "Oui, supprimer"}
+              </button>
+            </div>
           </div>
         </div>
       )}
