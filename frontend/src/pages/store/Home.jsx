@@ -749,20 +749,10 @@ export default function Home() {
                   borderRadius: 30,
                   fontSize: 15,
                   fontWeight: 800,
-                  background: "linear-gradient(135deg, var(--forest-dark, #831843), var(--forest, #BE185D))",
+                  background: "#2563EB",
                   color: "#ffffff",
                   border: "none",
-                  cursor: "pointer",
-                  boxShadow: "0 6px 20px rgba(190, 24, 93, 0.28)",
-                  transition: "all 0.2s ease"
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.transform = "translateY(-2px)";
-                  e.currentTarget.style.boxShadow = "0 8px 26px rgba(190, 24, 93, 0.38)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.transform = "translateY(0)";
-                  e.currentTarget.style.boxShadow = "0 6px 20px rgba(190, 24, 93, 0.28)";
+                  cursor: "pointer"
                 }}
               >
                 <span>Voir toutes les sections & tout le catalogue</span>

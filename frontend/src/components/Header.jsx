@@ -1013,15 +1013,13 @@ export default function Header({ setCartOpen: setCartOpenProp }) {
                 type="button"
                 onClick={() => setCategoriesOpen(!categoriesOpen)}
                 style={{
-                  background: "linear-gradient(135deg, var(--forest-dark, #831843), var(--forest, #BE185D))",
+                  background: "#2563EB",
                   color: "#fff", border: "none", borderRadius: 22, padding: "7px 14px",
                   fontWeight: 700, fontSize: 12.5, cursor: "pointer",
-                  display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap",
-                  boxShadow: "0 3px 10px rgba(37, 99, 235, 0.22)",
-                  transition: "transform 0.15s ease, box-shadow 0.15s ease"
+                  display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap"
                 }}
               >
-                <Menu size={15} /> <span>Catégories</span> <ChevronDown size={14} style={{ transform: categoriesOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
+                <Menu size={15} /> <span>Catégories</span> <ChevronDown size={14} />
               </button>
 
               {categoriesOpen && (
