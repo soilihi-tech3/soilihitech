@@ -29,7 +29,11 @@
           }
         } else {
           window.addEventListener('load', () => {
-            navigator.serviceWorker.register('/sw.js').catch(err => console.log('SW registration error:', err));
+            navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
+              .then((reg) => {
+                if (reg && typeof reg.update === 'function') reg.update().catch(() => {});
+              })
+              .catch(err => console.log('SW registration error:', err));
           });
         }
       }
