@@ -23,7 +23,7 @@ const GOOGLE_CLIENT_ID =
   "496829118154-ifg5amooc56vptf4oorlfs3u77t51rem.apps.googleusercontent.com";
 
 export default function Login({ defaultMode }) {
-  const { login, loginWithGoogle, register, verifyOtp, resendOtp, boutique } = useAuth();
+  const { login, loginWithGoogle, register, verifyOtp, resendOtp, boutique, theme } = useAuth();
   const googleSignInRef = useRef(null);
   const googleSignUpRef = useRef(null);
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -150,7 +150,7 @@ export default function Login({ defaultMode }) {
         if (googleSignInRef.current) {
           googleSignInRef.current.innerHTML = "";
           window.google.accounts.id.renderButton(googleSignInRef.current, {
-            theme: "outline",
+            theme: theme === "dark" ? "filled_black" : "outline",
             size: "large",
             shape: "pill",
             text: "continue_with",
@@ -161,7 +161,7 @@ export default function Login({ defaultMode }) {
         if (googleSignUpRef.current) {
           googleSignUpRef.current.innerHTML = "";
           window.google.accounts.id.renderButton(googleSignUpRef.current, {
-            theme: "outline",
+            theme: theme === "dark" ? "filled_black" : "outline",
             size: "large",
             shape: "pill",
             text: "signup_with",
@@ -184,7 +184,7 @@ export default function Login({ defaultMode }) {
       }, 250);
       return () => clearInterval(interval);
     }
-  }, [mode, signupStep]);
+  }, [mode, signupStep, theme]);
 
   // ─── SOUMISSION CONNEXION ───
   async function onSubmitLogin(e) {
@@ -915,6 +915,56 @@ export default function Login({ defaultMode }) {
             font-size: 15px;
             height: 54px;
           }
+        }
+
+        /* Support natif du Mode Sombre (Dark Mode) */
+        html[data-theme="dark"] .bs-dual-root {
+          --p1: #60A5FA;
+          --p2: #3B82F6;
+          --ink: #F8FAFC;
+          --muted: #94A3B8;
+          --line: #334155;
+        }
+        html[data-theme="dark"] .bs-dual-container {
+          background: #1E293B !important;
+          border: 1px solid #334155;
+          box-shadow: 0 30px 70px -15px rgba(0, 0, 0, 0.75);
+        }
+        html[data-theme="dark"] .bs-dual-head h1 {
+          color: #93C5FD !important;
+        }
+        html[data-theme="dark"] .bs-dual-head .sub,
+        html[data-theme="dark"] .bs-dual-m-switch {
+          color: #94A3B8 !important;
+        }
+        html[data-theme="dark"] .bs-dual-logo-badge {
+          background: #0F172A;
+          border: 1px solid #334155;
+        }
+        html[data-theme="dark"] .bs-dual-fl input,
+        html[data-theme="dark"] .bs-dual-cc select {
+          background: #0F172A !important;
+          color: #F8FAFC !important;
+          border-color: #334155 !important;
+        }
+        html[data-theme="dark"] .bs-dual-fl label {
+          color: #94A3B8 !important;
+        }
+        html[data-theme="dark"] .bs-dual-fl input:focus + label,
+        html[data-theme="dark"] .bs-dual-fl input:not(:placeholder-shown) + label {
+          color: #60A5FA !important;
+        }
+        html[data-theme="dark"] .bs-dual-fl .bs-dual-ic,
+        html[data-theme="dark"] .bs-dual-fl .bs-dual-eye {
+          color: #94A3B8 !important;
+        }
+        html[data-theme="dark"] .bs-dual-fl .bs-dual-eye:hover {
+          background: #1E293B !important;
+          color: #60A5FA !important;
+        }
+        html[data-theme="dark"] .bs-dual-forgot,
+        html[data-theme="dark"] .bs-dual-m-switch button {
+          color: #60A5FA !important;
         }
       `}</style>
 

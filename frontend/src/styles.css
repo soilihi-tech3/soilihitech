@@ -74,6 +74,8 @@ html[data-theme="dark"] [style*="background: #FFFFFF"],
 html[data-theme="dark"] [style*="background: rgb(255, 255, 255)"],
 html[data-theme="dark"] [style*="background: white"],
 html[data-theme="dark"] [style*="background: #F8FAF9"],
+html[data-theme="dark"] [style*="background: #F8FAFC"],
+html[data-theme="dark"] [style*="background: #F1F5F9"],
 html[data-theme="dark"] [style*="background: #FAFAFA"],
 html[data-theme="dark"] [style*="background: #F8FAF8"],
 html[data-theme="dark"] [style*="background: #F9FAFB"] {
@@ -84,21 +86,41 @@ html[data-theme="dark"] [style*="background: #F9FAFB"] {
 
 /* Informational / Warning / Success Alert Containers in Dark Mode */
 html[data-theme="dark"] [style*="background: #EFF6FF"] {
-  background-color: #1E3A8A !important;
+  background-color: rgba(30, 58, 138, 0.35) !important;
   color: #93C5FD !important;
   border-color: #1D4ED8 !important;
 }
 
-html[data-theme="dark"] [style*="background: #FFFBF0"] {
-  background-color: #451A03 !important;
+html[data-theme="dark"] [style*="background: #FFFBF0"],
+html[data-theme="dark"] [style*="background: #FEF3C7"] {
+  background-color: rgba(120, 53, 15, 0.35) !important;
   color: #FDE68A !important;
-  border-color: #78350F !important;
+  border-color: #92400E !important;
 }
 
-html[data-theme="dark"] [style*="background: #EBF7F0"] {
-  background-color: #064E3B !important;
-  color: #A7F3D0 !important;
+html[data-theme="dark"] [style*="background: #EBF7F0"],
+html[data-theme="dark"] [style*="background: #F0FDF4"],
+html[data-theme="dark"] [style*="background: #DCFCE7"] {
+  background-color: rgba(6, 78, 59, 0.38) !important;
+  color: #86EFAC !important;
   border-color: #047857 !important;
+}
+
+html[data-theme="dark"] [style*="background: #FEF2F2"] {
+  background-color: rgba(127, 29, 29, 0.35) !important;
+  color: #FCA5A5 !important;
+  border-color: #991B1B !important;
+}
+
+/* Hardcoded dark-text spans/headings inside dark containers */
+html[data-theme="dark"] [style*="color: #1E293B"],
+html[data-theme="dark"] [style*="color: #0F172A"] {
+  color: #F1F5F9 !important;
+}
+
+html[data-theme="dark"] [style*="color: #64748B"],
+html[data-theme="dark"] [style*="color: #475569"] {
+  color: #94A3B8 !important;
 }
 
 /* Headings & Store Name in Dark Mode */

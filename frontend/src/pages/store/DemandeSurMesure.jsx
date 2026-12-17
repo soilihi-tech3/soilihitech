@@ -405,10 +405,10 @@ export default function DemandeSurMesure() {
               {articles.map((art, index) => (
                 <div key={art.id} style={{
                   display: "flex", alignItems: "center", gap: 12,
-                  background: "#F8FAFC", padding: "12px 14px", borderRadius: 14,
-                  border: "1px solid #E2E8F0"
+                  background: "var(--paper)", padding: "12px 14px", borderRadius: 14,
+                  border: "1px solid var(--line)"
                 }}>
-                  <span style={{ fontSize: 13, fontWeight: 800, color: "#64748B", width: 20 }}>
+                  <span style={{ fontSize: 13, fontWeight: 800, color: "var(--muted)", width: 20 }}>
                     #{index + 1}
                   </span>
 
@@ -420,13 +420,13 @@ export default function DemandeSurMesure() {
                       required
                       value={art.nom}
                       onChange={(e) => updateArticle(art.id, "nom", e.target.value)}
-                      style={{ background: "#fff" }}
+                      style={{ background: "var(--card)" }}
                     />
                   </div>
 
                   <div style={{ width: 110 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <span style={{ fontSize: 12, fontWeight: 700, color: "#64748B" }}>Qté:</span>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)" }}>Qté:</span>
                       <input
                         type="number"
                         min="1"
@@ -435,7 +435,7 @@ export default function DemandeSurMesure() {
                         required
                         value={art.quantite}
                         onChange={(e) => updateArticle(art.id, "quantite", Number(e.target.value) || 1)}
-                        style={{ textAlign: "center", background: "#fff", padding: "8px 4px" }}
+                        style={{ textAlign: "center", background: "var(--card)", padding: "8px 4px" }}
                       />
                     </div>
                   </div>
@@ -558,8 +558,8 @@ export default function DemandeSurMesure() {
                   <label
                     htmlFor="photo-upload-input"
                     style={{
-                      border: "2px dashed #CBD5E1", borderRadius: 14, padding: "20px 16px",
-                      background: "#F8FAFC", display: "flex", flexDirection: "column",
+                      border: "2px dashed var(--line)", borderRadius: 14, padding: "20px 16px",
+                      background: "var(--paper)", display: "flex", flexDirection: "column",
                       alignItems: "center", justifyContent: "center", gap: 8,
                       cursor: "pointer", transition: "all 0.15s", textAlign: "center"
                     }}
@@ -571,7 +571,7 @@ export default function DemandeSurMesure() {
                       <Camera size={22} />
                     </div>
                     <div>
-                      <span style={{ fontSize: 13.5, fontWeight: 800, color: "#1E293B" }}>
+                      <span style={{ fontSize: 13.5, fontWeight: 800, color: "var(--ink)" }}>
                         + Ajouter une photo ({photos.length}/{articles.length})
                       </span>
                       <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--muted)" }}>
@@ -597,13 +597,13 @@ export default function DemandeSurMesure() {
 
           {/* ── DÉLAIS DE LIVRAISON : SÉNÉGAL (2J) & COMORES (6J) ── */}
           <div style={{
-            background: "#F8FAFC", border: "1.5px solid #E2E8F0",
+            background: "var(--paper)", border: "1.5px solid var(--line)",
             borderRadius: 18, padding: "18px 20px", marginBottom: 22,
             boxShadow: "0 2px 10px rgba(0,0,0,0.02)"
           }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
-              <Clock size={18} color="#2563EB" />
-              <span style={{ fontSize: 14.5, fontWeight: 800, color: "#1E293B" }}>
+              <Clock size={18} color="#3B82F6" />
+              <span style={{ fontSize: 14.5, fontWeight: 800, color: "var(--ink)" }}>
                 Délais de livraison après validation de votre devis
               </span>
             </div>
@@ -613,10 +613,10 @@ export default function DemandeSurMesure() {
                 background: "#EFF6FF", border: "1px solid #BFDBFE",
                 borderRadius: 14, padding: "12px 16px"
               }}>
-                <div style={{ fontSize: 12, fontWeight: 700, color: "#2563EB", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: "#3B82F6", textTransform: "uppercase", letterSpacing: "0.5px" }}>
                   Dakar (Sénégal)
                 </div>
-                <div style={{ fontSize: 18, fontWeight: 900, color: "#1D4ED8", marginTop: 2 }}>
+                <div style={{ fontSize: 18, fontWeight: 900, color: "#60A5FA", marginTop: 2 }}>
                   2 jours maximum
                 </div>
               </div>
@@ -628,13 +628,13 @@ export default function DemandeSurMesure() {
                 <div style={{ fontSize: 12, fontWeight: 700, color: "#16A34A", textTransform: "uppercase", letterSpacing: "0.5px" }}>
                   Comores
                 </div>
-                <div style={{ fontSize: 18, fontWeight: 900, color: "#15803D", marginTop: 2 }}>
+                <div style={{ fontSize: 18, fontWeight: 900, color: "#22C55E", marginTop: 2 }}>
                   6 jours maximum
                 </div>
               </div>
             </div>
 
-            <p style={{ margin: 0, fontSize: 12.5, color: "#64748B", lineHeight: 1.45 }}>
+            <p style={{ margin: 0, fontSize: 12.5, color: "var(--muted)", lineHeight: 1.45 }}>
               Une commande sur-mesure demande une recherche ciblée. Notre équipe vous chiffre les articles rapidement pour vous livrer sans attendre.
             </p>
           </div>
