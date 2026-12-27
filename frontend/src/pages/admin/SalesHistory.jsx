@@ -177,13 +177,29 @@ export default function SalesHistory() {
     if (!editingOrder) return;
     setSubmitting(true);
     try {
+      const totalNum = Number(editingOrder.total || 0);
+      const nextStatutPaiement = editingOrder.statutPaiement || (Number(editingOrder.montantRestant || 0) > 0 ? "partiel" : "paye");
+      let nextRestant = editingOrder.montantRestant !== undefined && editingOrder.montantRestant !== "" ? Number(editingOrder.montantRestant) : 0;
+      let nextPaye = editingOrder.montantPaye !== undefined && editingOrder.montantPaye !== "" ? Number(editingOrder.montantPaye) : totalNum;
+
+      if (nextStatutPaiement === "paye") {
+        nextRestant = 0;
+        nextPaye = totalNum;
+      } else if (nextStatutPaiement === "non_paye") {
+        nextRestant = totalNum;
+        nextPaye = 0;
+      } else if (nextStatutPaiement === "partiel") {
+        nextRestant = Math.max(0, Math.min(totalNum, nextRestant));
+        nextPaye = Math.max(0, totalNum - nextRestant);
+      }
+
       await api.put(`/admin/orders/${editingOrder.id}`, {
         moyenPaiement: editingOrder.moyenPaiement,
         statut: editingOrder.statut,
-        statutPaiement: editingOrder.statutPaiement,
-        montantPaye: editingOrder.montantPaye !== undefined && editingOrder.montantPaye !== "" ? Number(editingOrder.montantPaye) : null,
-        montantRestant: editingOrder.montantRestant !== undefined && editingOrder.montantRestant !== "" ? Number(editingOrder.montantRestant) : null,
-        dateEcheance: editingOrder.dateEcheance || null,
+        statutPaiement: nextStatutPaiement,
+        montantPaye: nextPaye,
+        montantRestant: nextRestant,
+        dateEcheance: nextStatutPaiement === "paye" ? null : (editingOrder.dateEcheance || null),
         clientNom: editingOrder.clientNom,
         clientTelephone: editingOrder.clientTelephone,
         notes: editingOrder.notes
@@ -1113,7 +1129,18 @@ export default function SalesHistory() {
                 <select
                   className="bs-select"
                   value={editingOrder.statutPaiement || (Number(editingOrder.montantRestant || 0) > 0 ? "partiel" : "paye")}
-                  onChange={(e) => setEditingOrder({ ...editingOrder, statutPaiement: e.target.value })}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const totalNum = Number(editingOrder.total || 0);
+                    if (val === "paye") {
+                      setEditingOrder({ ...editingOrder, statutPaiement: val, montantRestant: 0, montantPaye: totalNum, dateEcheance: "" });
+                    } else if (val === "non_paye") {
+                      setEditingOrder({ ...editingOrder, statutPaiement: val, montantRestant: totalNum, montantPaye: 0 });
+                    } else {
+                      const rest = Number(editingOrder.montantRestant || 0) > 0 ? Number(editingOrder.montantRestant) : Math.round(totalNum / 2);
+                      setEditingOrder({ ...editingOrder, statutPaiement: val, montantRestant: rest, montantPaye: Math.max(0, totalNum - rest) });
+                    }
+                  }}
                   style={{ width: "100%", height: 38, fontSize: 13 }}
                 >
                   <option value="paye">Payé intégralement</option>

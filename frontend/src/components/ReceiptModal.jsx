@@ -217,29 +217,66 @@ export default function ReceiptModal({
   // Analyse précise des montants réglés et restant à payer
   const isCash = order.moyenPaiement === "cash" || order.moyenPaiement === "especes";
   const isDeliveredOrPickedUp = order.statut === "livree" || order.statut === "recuperee";
+  const explicitStatut = order.statutPaiement;
   // Commande en ligne payée à la livraison : reste "En attente" tant que l'admin ne l'a pas marquée Livrée ou Récupérée
-  const isPendingCod = !isPOS && isCash && !isDeliveredOrPickedUp;
+  const isPendingCod = !isPOS && isCash && !isDeliveredOrPickedUp && explicitStatut !== "paye";
 
-  const rawPaye = isPendingCod
-    ? 0
-    : (order.montantPaye !== undefined && order.montantPaye !== null
-      ? Number(order.montantPaye)
-      : (order.statutPaiement === "non_paye" ? 0 : totalAmount));
+  const explicitRestant =
+    order.montantRestant !== undefined && order.montantRestant !== null
+      ? Number(order.montantRestant)
+      : null;
 
   const rawRestant = isPendingCod
     ? totalAmount
-    : (order.montantRestant !== undefined && order.montantRestant !== null
-      ? Number(order.montantRestant)
-      : (order.statutPaiement === "non_paye" ? totalAmount : Math.max(0, totalAmount - rawPaye)));
+    : explicitStatut === "paye" && (explicitRestant === null || explicitRestant <= 0)
+    ? 0
+    : explicitRestant !== null && explicitRestant > 0
+    ? explicitRestant
+    : explicitStatut === "non_paye"
+    ? totalAmount
+    : explicitStatut === "partiel"
+    ? Math.max(0, totalAmount - Number(order.montantPaye || 0))
+    : 0;
 
-  const isFullyPaid = !isPendingCod && (isDeliveredOrPickedUp || order.statutPaiement === "paye" || (rawRestant <= 0 && order.statutPaiement !== "non_paye"));
-  const isPartial = !isPendingCod && !isFullyPaid && (order.statutPaiement === "partiel" || (rawRestant > 0 && rawPaye > 0));
-  const isUnpaid = isPendingCod || (!isFullyPaid && !isPartial);
+  const rawPaye = isPendingCod
+    ? 0
+    : explicitStatut === "non_paye"
+    ? 0
+    : rawRestant > 0
+    ? Math.max(0, totalAmount - rawRestant)
+    : order.montantPaye !== undefined && order.montantPaye !== null
+    ? Number(order.montantPaye)
+    : totalAmount;
+
+  const isFullyPaid =
+    !isPendingCod &&
+    explicitStatut !== "partiel" &&
+    explicitStatut !== "non_paye" &&
+    rawRestant <= 0 &&
+    (explicitStatut === "paye" || isDeliveredOrPickedUp || !isCash);
+
+  const isPartial =
+    !isFullyPaid &&
+    !isPendingCod &&
+    (explicitStatut === "partiel" || (rawRestant > 0 && rawPaye > 0));
+
+  const isUnpaid = !isFullyPaid && !isPartial;
 
   const montantPaye = isFullyPaid ? totalAmount : rawPaye;
   const montantRestant = isFullyPaid ? 0 : rawRestant;
-  const hasChange = isCash && isPOS && Boolean(order.montantRecu);
+  const hasChange = isCash && isPOS && Boolean(order.montantRecu) && isFullyPaid;
   const hasDebtInfo = isPartial || isUnpaid;
+
+  const formattedEcheance = (() => {
+    if (!order.dateEcheance) return "";
+    const raw = String(order.dateEcheance).slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      const [y, m, d] = raw.split("-");
+      return `${d}/${m}/${y}`;
+    }
+    const parsed = new Date(order.dateEcheance);
+    return Number.isNaN(parsed.getTime()) ? String(order.dateEcheance) : parsed.toLocaleDateString("fr-FR");
+  })();
 
   const buildPdfBlob = () => {
     const items = order.items || [];
@@ -496,11 +533,11 @@ export default function ReceiptModal({
         doc.text(pdfPrice(montantRestant, activeDevise), rightX - 1, y, { align: "right" });
         y += 4.5;
 
-        if (order.dateEcheance) {
+        if (formattedEcheance) {
           doc.setFont("helvetica", "normal");
           doc.setFontSize(7);
           doc.setTextColor(153, 27, 27);
-          doc.text(`Echeance prevue : ${cleanPdfText(order.dateEcheance)}`, leftX + 1, y);
+          doc.text(`Echeance prevue : ${cleanPdfText(formattedEcheance)}`, leftX + 1, y);
           y += 4;
         }
       } else {
@@ -516,11 +553,11 @@ export default function ReceiptModal({
         doc.text(pdfPrice(montantRestant, activeDevise), rightX - 1, y, { align: "right" });
         y += 4.5;
 
-        if (order.dateEcheance) {
+        if (formattedEcheance) {
           doc.setFont("helvetica", "normal");
           doc.setFontSize(7);
           doc.setTextColor(153, 27, 27);
-          doc.text(`Echeance prevue : ${cleanPdfText(order.dateEcheance)}`, leftX + 1, y);
+          doc.text(`Echeance prevue : ${cleanPdfText(formattedEcheance)}`, leftX + 1, y);
           y += 4;
         }
       }
@@ -1090,6 +1127,14 @@ export default function ReceiptModal({
                       border: "1px solid #FCD34D"
                     }}
                   >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4, paddingBottom: 4, borderBottom: "1px dashed #F59E0B" }}>
+                      <span style={{ fontSize: 11, fontWeight: 900, color: "#92400E" }}>
+                        STATUT PAIEMENT :
+                      </span>
+                      <span style={{ fontSize: 11.5, fontWeight: 900, color: "#B45309" }}>
+                        PAIEMENT PARTIEL
+                      </span>
+                    </div>
                     <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 3 }}>
                       <span style={{ fontSize: 11, fontWeight: 800, color: "#92400E" }}>
                         Montant versé :
@@ -1106,9 +1151,9 @@ export default function ReceiptModal({
                         {fcfa(montantRestant, activeDevise)}
                       </span>
                     </div>
-                    {order.dateEcheance && (
-                      <div style={{ fontSize: 10, color: "#B45309", marginTop: 4, fontWeight: 700 }}>
-                        Échéance promise : {order.dateEcheance}
+                    {formattedEcheance && (
+                      <div style={{ fontSize: 10.5, color: "#991B1B", marginTop: 5, fontWeight: 800 }}>
+                        Date d'échéance : {formattedEcheance}
                       </div>
                     )}
                   </div>
@@ -1140,9 +1185,9 @@ export default function ReceiptModal({
                         {fcfa(montantRestant, activeDevise)}
                       </span>
                     </div>
-                    {order.dateEcheance && (
-                      <div style={{ fontSize: 10, color: "#991B1B", marginTop: 4, fontWeight: 700 }}>
-                        Échéance promise : {order.dateEcheance}
+                    {formattedEcheance && (
+                      <div style={{ fontSize: 10.5, color: "#991B1B", marginTop: 5, fontWeight: 800 }}>
+                        Date d'échéance : {formattedEcheance}
                       </div>
                     )}
                   </div>
