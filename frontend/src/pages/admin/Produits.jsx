@@ -1,7 +1,7 @@
 import { SkeletonTableRows } from "../../components/Skeleton.jsx";
 import React, { useEffect, useRef, useState } from "react";
 import { toast } from "react-hot-toast";
-import { PlusCircle, List, Pencil, Trash2, AlertTriangle, CheckCircle, Package, X, Wand2, Sparkles, Loader2, Smartphone, Shield, Zap, Eye, EyeOff, CheckCircle2, Printer, Star, ChevronDown, ChevronRight, Plus, Palette, Layers, Upload, Link as LinkIcon, Building, User } from "lucide-react";
+import { PlusCircle, List, Pencil, Trash2, AlertTriangle, CheckCircle, Package, X, Wand2, Sparkles, Loader2, Smartphone, Shield, Zap, Eye, EyeOff, CheckCircle2, Printer, Star, ChevronDown, ChevronRight, Plus, Palette, Layers, Upload, Link as LinkIcon, Building, User, RefreshCw } from "lucide-react";
 import api from "../../api";
 import ImageUploader from "../../components/ImageUploader.jsx";
 import TablePagination from "../../components/TablePagination.jsx";
@@ -58,6 +58,7 @@ export default function AdminProduits() {
   const [aiInstructions, setAiInstructions] = useState("");
   const [lastAiProvider, setLastAiProvider] = useState(null);
   const [aiPhotoModal, setAiPhotoModal] = useState(null);
+  const [aiRegenLoading, setAiRegenLoading] = useState(false);
   const aiPhotoInputRef = useRef(null);
   
   // États de filtre
@@ -177,7 +178,8 @@ export default function AdminProduits() {
         marque: selectedMarque,
         categorie: selectedCat,
         userInstructions: aiInstructions,
-        photoUrl: form.imageUrl
+        photoUrl: form.imageUrl,
+        variation: 0
       });
 
       if (res.data && res.data.success) {
@@ -200,7 +202,10 @@ export default function AdminProduits() {
               // L'utilisateur avait déjà sa photo : lui ouvrir la boîte de comparaison
               setAiPhotoModal({
                 originalUrl: prev.imageUrl,
-                aiUrl: res.data.studioImageUrl
+                aiUrl: res.data.studioImageUrl,
+                studioEngine: res.data.studioEngine || "Studio IA",
+                studioWarning: res.data.studioWarning || null,
+                variation: 0
               });
             } else {
               next.imageUrl = res.data.studioImageUrl;
@@ -215,6 +220,40 @@ export default function AdminProduits() {
       toast.error("Erreur lors de la génération IA. Le système de secours va être activé.");
     } finally {
       setAiLoading(false);
+    }
+  }
+
+  async function handleRegenerateAiPhoto() {
+    if (!aiPhotoModal) return;
+    const nextVariation = (aiPhotoModal.variation || 0) + 1;
+    setAiRegenLoading(true);
+    try {
+      const selectedMarque = marques.find(m => String(m.id) === String(form.marqueId))?.nom || "";
+      const selectedCat = categories.find(c => String(c.id) === String(form.categoryId))?.nom || "";
+      const res = await api.post("/admin/ai/generate-studio-photo", {
+        nom: form.nom,
+        marque: selectedMarque,
+        categorie: selectedCat,
+        slot: "principale",
+        photoUrl: aiPhotoModal.originalUrl || form.imageUrl || "",
+        variation: nextVariation
+      });
+      if (res.data?.studioImageUrl) {
+        setAiPhotoModal(prev => prev ? ({
+          ...prev,
+          aiUrl: res.data.studioImageUrl,
+          studioEngine: res.data.studioEngine || prev.studioEngine,
+          studioWarning: res.data.studioWarning || null,
+          variation: nextVariation
+        }) : prev);
+        toast.success(`Nouvelle variante studio prête (${res.data.studioEngine || "Studio IA"}) !`);
+      } else {
+        toast.error("Impossible de régénérer une autre variante.");
+      }
+    } catch (err) {
+      toast.error("Erreur lors de la régénération de la photo studio.");
+    } finally {
+      setAiRegenLoading(false);
     }
   }
 
@@ -3024,11 +3063,16 @@ export default function AdminProduits() {
               }}>
                 <span style={{
                   fontSize: 11, fontWeight: 800, textTransform: "uppercase",
-                  color: "#1D4ED8", letterSpacing: "0.5px", marginBottom: 10,
+                  color: "#1D4ED8", letterSpacing: "0.5px", marginBottom: 4,
                   display: "flex", alignItems: "center", gap: 4
                 }}>
                   <Sparkles size={13} color="#2563EB" /> 2. Photo Studio Cinématique IA
                 </span>
+                {aiPhotoModal.studioEngine && (
+                  <span style={{ fontSize: 11, fontWeight: 700, color: "#1E40AF", marginBottom: 8 }}>
+                    {aiPhotoModal.studioEngine}
+                  </span>
+                )}
                 <div style={{
                   width: "100%", height: 180, borderRadius: 10, background: "#ffffff",
                   display: "flex", alignItems: "center", justifyContent: "center",
@@ -3057,6 +3101,22 @@ export default function AdminProduits() {
                     }}
                   >
                     <CheckCircle2 size={16} /> Adopter la photo de l'IA
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleRegenerateAiPhoto}
+                    disabled={aiRegenLoading}
+                    style={{
+                      width: "100%", padding: "8px 10px", borderRadius: 8,
+                      background: "#FFFFFF", border: "1.5px solid #93C5FD",
+                      color: "#1D4ED8", fontWeight: 700, fontSize: 12,
+                      cursor: aiRegenLoading ? "wait" : "pointer",
+                      display: "flex", alignItems: "center", justifyContent: "center", gap: 5
+                    }}
+                  >
+                    <RefreshCw size={13} className={aiRegenLoading ? "animate-spin" : ""} />
+                    {aiRegenLoading ? "Régénération en cours..." : "Régénérer une autre variante"}
                   </button>
 
                   <button

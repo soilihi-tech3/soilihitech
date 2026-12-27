@@ -773,40 +773,8 @@ export default function ProductDetail() {
     window.open(waUrl, "_blank", "noopener,noreferrer");
   }
 
-  async function handleQuickShareClick() {
-    const { statusCaption, caption } = buildShareDetails();
-
-    // 1. Partage natif direct (Statut WhatsApp, amis, Facebook, etc.) avec photo si disponible
-    if (typeof navigator !== "undefined" && navigator.share) {
-      if (preparedShareFile) {
-        try {
-          if (!navigator.canShare || navigator.canShare({ files: [preparedShareFile] })) {
-            await navigator.share({
-              files: [preparedShareFile],
-              title: product.nom,
-              text: statusCaption
-            });
-            return;
-          }
-        } catch (err) {
-          if (err && err.name === "AbortError") return;
-        }
-      }
-
-      try {
-        await navigator.share({
-          title: product.nom,
-          text: caption,
-          url: getSharePageUrl()
-        });
-        return;
-      } catch (err) {
-        if (err && err.name === "AbortError") return;
-      }
-    }
-
-    // 2. Fallback navigateur desktop sans Web Share API : aperçu minimal avec icône WhatsApp
-    setShowShareModal(true);
+  function handleQuickShareClick() {
+    handleDirectWhatsAppShare();
   }
 
   const handleBack = () => {

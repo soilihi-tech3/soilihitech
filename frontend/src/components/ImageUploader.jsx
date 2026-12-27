@@ -24,6 +24,7 @@ export default function ImageUploader({
   // État de la prévisualisation / comparateur avant validation
   const [previewAiImage, setPreviewAiImage] = useState(null);
   const [showCompareModal, setShowCompareModal] = useState(false);
+  const [studioVariation, setStudioVariation] = useState(0);
 
   function handleFileChange(e) {
     const file = e.target.files?.[0];
@@ -90,10 +91,12 @@ export default function ImageUploader({
     reader.readAsDataURL(file);
   }
 
-  async function handleGenerateStudio() {
+  async function handleGenerateStudio(isRegen = false) {
     setError("");
     setSuccessMsg("");
     setGeneratingStudio(true);
+    const nextVar = isRegen ? studioVariation + 1 : 0;
+    setStudioVariation(nextVar);
 
     try {
       const res = await api.post("/admin/ai/generate-studio-photo", {
@@ -101,7 +104,8 @@ export default function ImageUploader({
         marque: productContext?.marque || "",
         categorie: productContext?.categorie || "",
         slot,
-        photoUrl: value || ""
+        photoUrl: value || "",
+        variation: nextVar
       });
 
       if (res.data?.studioImageUrl) {
@@ -146,7 +150,7 @@ export default function ImageUploader({
           {/* BOUTON STUDIO PHOTO IA FOND BLANC PRO AVEC CHOIX AVANT VALIDATION */}
           <button
             type="button"
-            onClick={handleGenerateStudio}
+            onClick={() => handleGenerateStudio(false)}
             disabled={generatingStudio}
             title="Générer une photo publicitaire propre sur fond blanc studio pro et la prévisualiser avant d'accepter"
             style={{
@@ -278,7 +282,7 @@ export default function ImageUploader({
             </div>
             <button
               type="button"
-              onClick={handleGenerateStudio}
+              onClick={() => handleGenerateStudio(true)}
               disabled={generatingStudio}
               style={{
                 marginTop: 6, background: "none", border: "none", color: "#2563EB",
@@ -422,7 +426,7 @@ export default function ImageUploader({
 
                   <button
                     type="button"
-                    onClick={handleGenerateStudio}
+                    onClick={() => handleGenerateStudio(true)}
                     disabled={generatingStudio}
                     style={{
                       width: "100%", padding: "7px 10px", borderRadius: 8,

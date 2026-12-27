@@ -429,12 +429,23 @@ ${userInstructions ? `- Consignes du vendeur : ${userInstructions}` : ""}
 /**
  * Essaie d'améliorer la photo réelle via Gemini Image-to-Image si une clé Gemini valide le permet
  */
-async function tryGeminiStudioEdit(imageData, { nom, marque, categorie }) {
+async function tryGeminiStudioEdit(imageData, { nom, marque, categorie, variation = 0 }) {
   const GEMINI_API_KEY = getGeminiKey();
-  if (!GEMINI_API_KEY || !imageData?.base64) return null;
+  if (!GEMINI_API_KEY || !imageData?.base64) {
+    return { url: null, engine: null, warning: "Clé GEMINI_API_KEY absente" };
+  }
 
-  const models = ["gemini-2.0-flash-exp-image-generation", "gemini-2.5-flash-image"];
-  const prompt = `Keep the EXACT same product from this photo (${nom || categorie || "product"}${marque && marque !== "Neutre" ? ` ${marque}` : ""}) without changing its shape, label, text, or colors. Place it centered on a clean, bright, luxury cinematic studio background (soft white-to-light-pearl backdrop) with soft natural studio contact shadow underneath, enhanced sharpness, balanced lighting, and commercial packshot quality.`;
+  const productLabel = `${nom || categorie || "product"}${marque && marque !== "Neutre" ? ` (${marque})` : ""}`;
+  const stylePrompts = [
+    `Keep the EXACT same product from this photo (${productLabel}) without altering its shape, logo, label text, or colors. Remove any cluttered or messy background and place the product centered on a clean, bright luxury white studio podium with crisp studio softbox lighting, subtle rim light, and realistic soft shadow underneath.`,
+    `Keep the EXACT same product from this photo (${productLabel}) with 100% faithful details and text. Replace the background with an elegant warm cream travertine marble tabletop in a sunlit boutique studio, cinematic shallow depth of field, soft natural shadows, high-end commercial advertisement look.`,
+    `Keep the EXACT same product from this photo (${productLabel}) untouched in shape, branding, and colors. Stage it on a sleek dark slate-obsidian cinematic studio pedestal with a soft glowing spotlight halo behind it, crisp highlights, and luxury flagship product photography lighting.`,
+    `Keep the EXACT same product from this photo (${productLabel}) faithfully preserved. Place it on a clean cool silver-pearl seamless studio surface with soft reflective sheen, studio rim lighting, sharp clarity, and ultra-clean e-commerce packshot quality.`
+  ];
+
+  const prompt = stylePrompts[Math.abs(Number(variation) || 0) % stylePrompts.length];
+  const models = ["gemini-2.5-flash-image", "gemini-2.5-flash-image-preview", "gemini-2.0-flash-exp-image-generation"];
+  let lastWarning = "Gemini image indisponible";
 
   for (const model of models) {
     try {
@@ -453,9 +464,15 @@ async function tryGeminiStudioEdit(imageData, { nom, marque, categorie }) {
             responseModalities: ["IMAGE", "TEXT"]
           }
         })
-      }, 15000);
+      }, 20000);
 
-      if (!res.ok) continue;
+      if (!res.ok) {
+        const errTxt = await res.text().catch(() => "");
+        lastWarning = `Gemini ${model} HTTP ${res.status}`;
+        console.warn("[AI Studio Gemini]:", lastWarning, errTxt.slice(0, 180));
+        continue;
+      }
+
       const data = await res.json();
       const parts = data?.candidates?.[0]?.content?.parts || [];
       const imgPart = parts.find(p => p.inlineData && p.inlineData.data);
@@ -463,13 +480,19 @@ async function tryGeminiStudioEdit(imageData, { nom, marque, categorie }) {
         const outBuf = Buffer.from(imgPart.inlineData.data, "base64");
         const cleanJpeg = await sharp(outBuf)
           .resize(1000, 1000, { fit: "contain", background: { r: 255, g: 255, b: 255, alpha: 1 } })
-          .jpeg({ quality: 90 })
+          .jpeg({ quality: 92 })
           .toBuffer();
-        return `data:image/jpeg;base64,${cleanJpeg.toString("base64")}`;
+        return {
+          url: `data:image/jpeg;base64,${cleanJpeg.toString("base64")}`,
+          engine: `Gemini Studio (${model})`,
+          warning: null
+        };
       }
-    } catch (e) {}
+    } catch (e) {
+      lastWarning = e.message;
+    }
   }
-  return null;
+  return { url: null, engine: null, warning: lastWarning };
 }
 
 /**
@@ -478,11 +501,12 @@ async function tryGeminiStudioEdit(imageData, { nom, marque, categorie }) {
  *    par un fond studio cinématique blanc nacré avec ombre douce au sol.
  * 2. Améliore la netteté, le contraste, la luminosité et l'éclat des couleurs tout en gardant exactement le même produit.
  */
-async function enhancePhotoCinematicStudio(rawBuffer) {
+async function enhancePhotoCinematicStudio(rawBuffer, variation = 0) {
   const SIZE = 1000;
+  const styleIdx = Math.abs(Number(variation) || 0) % 4;
   const { data: srcRaw, info } = await sharp(rawBuffer)
     .rotate()
-    .resize(780, 780, { fit: "inside", withoutEnlargement: false })
+    .resize(740, 740, { fit: "inside", withoutEnlargement: false })
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
@@ -664,75 +688,153 @@ async function enhancePhotoCinematicStudio(rawBuffer) {
   const pMeta = await sharp(productLayerBuffer).metadata();
   const pw = pMeta.width || 700;
   const ph = pMeta.height || 700;
-  const shadowWidth = Math.round(Math.min(760, pw * 0.86));
-  const shadowY = Math.min(SIZE - 56, Math.round(SIZE / 2 + ph / 2 - 10));
+  const shadowWidth = Math.round(Math.min(780, pw * 0.9));
+  const shadowY = Math.min(SIZE - 64, Math.round(SIZE / 2 + ph / 2 - 8));
+  const floorY = Math.max(Math.round(SIZE * 0.62), shadowY - 38);
 
-  // Fond studio cinématique : dégradé radial lumineux blanc nacré + ombre douce réaliste
+  const themes = [
+    {
+      name: "Studio Blanc Nacré",
+      bgTop: "#FFFFFF",
+      bgMid: "#F1F5F9",
+      bgEdge: "#CBD5E1",
+      floorTop: "#FFFFFF",
+      floorBot: "#E2E8F0",
+      halo: "rgba(255,255,255,0.95)",
+      shadowAlpha: "0.28"
+    },
+    {
+      name: "Marbre Crème Luxe",
+      bgTop: "#FFFDF9",
+      bgMid: "#F6EFE4",
+      bgEdge: "#DFD1BE",
+      floorTop: "#FBF7F0",
+      floorBot: "#E7DAC7",
+      halo: "rgba(255,251,235,0.9)",
+      shadowAlpha: "0.26"
+    },
+    {
+      name: "Cinématique Sombre Luxe",
+      bgTop: "#334155",
+      bgMid: "#1E293B",
+      bgEdge: "#090E1A",
+      floorTop: "#1E293B",
+      floorBot: "#0B1120",
+      halo: "rgba(255,255,255,0.22)",
+      shadowAlpha: "0.55"
+    },
+    {
+      name: "Studio Argent & Ciel",
+      bgTop: "#FFFFFF",
+      bgMid: "#EFF6FF",
+      bgEdge: "#BFDBFE",
+      floorTop: "#F8FAFC",
+      floorBot: "#DBEAFE",
+      halo: "rgba(255,255,255,0.9)",
+      shadowAlpha: "0.25"
+    }
+  ];
+  const theme = themes[styleIdx];
+
+  // Fond studio cinématique : dégradé radial lumineux + horizon studio 3D + halo + ombre douce réaliste
   const studioSvg = Buffer.from(`
     <svg width="${SIZE}" height="${SIZE}" xmlns="http://www.w3.org/2000/svg">
       <defs>
-        <radialGradient id="studioBg" cx="50%" cy="44%" r="68%">
-          <stop offset="0%" stop-color="#FFFFFF" />
-          <stop offset="68%" stop-color="#F8FAFC" />
-          <stop offset="100%" stop-color="#E8EEF5" />
+        <radialGradient id="studioBg" cx="50%" cy="38%" r="72%">
+          <stop offset="0%" stop-color="${theme.bgTop}" />
+          <stop offset="60%" stop-color="${theme.bgMid}" />
+          <stop offset="100%" stop-color="${theme.bgEdge}" />
+        </radialGradient>
+        <linearGradient id="floorGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="${theme.floorTop}" stop-opacity="0.88" />
+          <stop offset="100%" stop-color="${theme.floorBot}" stop-opacity="0.98" />
+        </linearGradient>
+        <radialGradient id="backHalo" cx="50%" cy="48%" r="44%">
+          <stop offset="0%" stop-color="${theme.halo}" />
+          <stop offset="100%" stop-color="rgba(255,255,255,0)" />
         </radialGradient>
         <radialGradient id="groundShadow" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="rgba(15, 23, 42, 0.22)" />
-          <stop offset="55%" stop-color="rgba(15, 23, 42, 0.08)" />
+          <stop offset="0%" stop-color="rgba(15, 23, 42, ${theme.shadowAlpha})" />
+          <stop offset="52%" stop-color="rgba(15, 23, 42, 0.12)" />
           <stop offset="100%" stop-color="rgba(15, 23, 42, 0)" />
         </radialGradient>
       </defs>
       <rect width="${SIZE}" height="${SIZE}" fill="url(#studioBg)" />
-      <ellipse cx="${SIZE / 2}" cy="${shadowY}" rx="${Math.round(shadowWidth / 2)}" ry="26" fill="url(#groundShadow)" />
+      <rect x="0" y="${floorY}" width="${SIZE}" height="${SIZE - floorY}" fill="url(#floorGrad)" />
+      <circle cx="${SIZE / 2}" cy="${Math.round(SIZE * 0.46)}" r="360" fill="url(#backHalo)" />
+      <ellipse cx="${SIZE / 2}" cy="${shadowY}" rx="${Math.round(shadowWidth / 2)}" ry="30" fill="url(#groundShadow)" />
     </svg>
   `);
 
   const finalJpeg = await sharp(studioSvg)
     .composite([{ input: productLayerBuffer, gravity: "center" }])
-    .jpeg({ quality: 91, mozjpeg: true })
+    .jpeg({ quality: 92, mozjpeg: true })
     .toBuffer();
 
-  return `data:image/jpeg;base64,${finalJpeg.toString("base64")}`;
+  return {
+    url: `data:image/jpeg;base64,${finalJpeg.toString("base64")}`,
+    engine: `Studio Cinématique (${theme.name})`
+  };
 }
 
 /**
- * Améliore la photo réelle fournie en rendu Studio Cinématique (ou génère depuis texte uniquement si aucune photo n'est fournie)
+ * Améliore la photo réelle fournie en rendu Studio Cinématique (Gemini en priorité, sinon Sharp Studio)
  */
-async function enhanceProductPhotoToStudio({ photoUrl, nom, marque, categorie, studioImagePrompt, slot = "principale" }) {
+async function enhanceProductPhotoToStudio({ photoUrl, nom, marque, categorie, studioImagePrompt, slot = "principale", variation = 0 }) {
+  let geminiWarning = null;
+
   if (photoUrl) {
     const imageData = await parseImageData(photoUrl);
     if (imageData && imageData.rawBuffer) {
       // 1. Tenter retouche générative Gemini (si clé Gemini valide configurée)
-      const geminiEdited = await tryGeminiStudioEdit(imageData, { nom, marque, categorie });
-      if (geminiEdited) return geminiEdited;
+      const geminiResult = await tryGeminiStudioEdit(imageData, { nom, marque, categorie, variation });
+      if (geminiResult && geminiResult.url) {
+        return geminiResult;
+      }
+      geminiWarning = geminiResult?.warning || null;
 
       // 2. Retouche Studio Cinématique haute précision via Sharp (conserve 100% le même produit)
       try {
-        return await enhancePhotoCinematicStudio(imageData.rawBuffer);
+        const sharpRes = await enhancePhotoCinematicStudio(imageData.rawBuffer, variation);
+        return {
+          url: sharpRes.url,
+          engine: sharpRes.engine,
+          warning: geminiWarning
+        };
       } catch (err) {
         console.warn("[AI Photo Studio] Échec traitement Sharp:", err.message);
       }
     }
   }
 
-  return generateStudioPhotoUrl({ nom, marque, categorie, studioImagePrompt, slot });
+  return {
+    url: generateStudioPhotoUrl({ nom, marque, categorie, studioImagePrompt, slot, variation }),
+    engine: "Générateur IA Studio",
+    warning: geminiWarning
+  };
 }
 
 /**
  * Génération d'une image de secours uniquement lorsqu'aucune photo réelle n'a été uploadée
  */
-function generateStudioPhotoUrl({ nom, marque, categorie, studioImagePrompt, slot = "principale" }) {
+function generateStudioPhotoUrl({ nom, marque, categorie, studioImagePrompt, slot = "principale", variation = 0 }) {
   const subject = (studioImagePrompt && studioImagePrompt.length > 10)
     ? studioImagePrompt.slice(0, 180)
     : `${nom || categorie || "product"} ${marque && marque !== "Neutre" ? marque : ""}`.trim();
 
+  const angles = [
+    "front commercial product packshot on pure white studio podium",
+    "45 degree editorial product shot on luxury warm cream marble surface",
+    "dramatic dark obsidian studio spotlight product photography",
+    "minimalist silver pearl studio backdrop product photo with soft reflection"
+  ];
   const angle = slot === "secondaire"
     ? "45 degree isometric perspective angle"
-    : "front commercial product packshot";
+    : angles[Math.abs(Number(variation) || 0) % angles.length];
 
-  const fullPrompt = `commercial product advertising photography of ${subject}, ${angle}, isolated on clean luxury cinematic studio white background, soft studio lighting, sharp focus, 8k resolution, centered, no watermark`;
+  const fullPrompt = `commercial product advertising photography of ${subject}, ${angle}, soft studio lighting, sharp focus, 8k resolution, centered, no watermark`;
   const cleanPrompt = encodeURIComponent(fullPrompt.replace(/[^a-zA-Z0-9 ,.-]/g, "").slice(0, 300));
-  const seed = Math.floor(Math.random() * 900000) + 1000;
+  const seed = Math.floor(Math.random() * 900000) + 1000 + (Number(variation) || 0);
   return `https://image.pollinations.ai/prompt/${cleanPrompt}?width=800&height=800&nologo=true&model=turbo&seed=${seed}`;
 }
 

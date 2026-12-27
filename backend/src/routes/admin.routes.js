@@ -3032,7 +3032,7 @@ const { generateProductDetails, enhanceProductPhotoToStudio } = require("../serv
 
 router.post("/ai/enhance-product", async (req, res, next) => {
   try {
-    const { nom, marque, categorie, userInstructions, photoKeywords, photoUrl } = req.body;
+    const { nom, marque, categorie, userInstructions, photoKeywords, photoUrl, variation = 0 } = req.body;
     
     // 1. Génération intelligente du contenu et de la description (Vision prioritaire si photo fournie)
     const aiDetails = await generateProductDetails({
@@ -3044,13 +3044,14 @@ router.post("/ai/enhance-product", async (req, res, next) => {
       photoUrl
     });
 
-    // 2. Amélioration studio cinématique de la VRAIE photo (ou génération si aucune photo fournie)
-    const studioImageUrl = await enhanceProductPhotoToStudio({
+    // 2. Amélioration studio cinématique de la VRAIE photo (Gemini en priorité, sinon Studio Cinématique)
+    const studioResult = await enhanceProductPhotoToStudio({
       photoUrl,
       nom: aiDetails.nom || nom,
       marque: aiDetails.marque || marque,
       categorie: aiDetails.famille || categorie,
-      studioImagePrompt: aiDetails.studioImagePrompt
+      studioImagePrompt: aiDetails.studioImagePrompt,
+      variation
     });
 
     res.json({
@@ -3062,7 +3063,9 @@ router.post("/ai/enhance-product", async (req, res, next) => {
       description: aiDetails.description,
       specifications: aiDetails.specifications,
       pointsForts: aiDetails.pointsForts || [],
-      studioImageUrl,
+      studioImageUrl: studioResult?.url || studioResult,
+      studioEngine: studioResult?.engine || null,
+      studioWarning: studioResult?.warning || null,
       originalPhotoUrl: photoUrl || null
     });
   } catch (err) {
@@ -3073,18 +3076,21 @@ router.post("/ai/enhance-product", async (req, res, next) => {
 // Génération ciblée / amélioration studio pro de la photo d'un produit
 router.post("/ai/generate-studio-photo", async (req, res, next) => {
   try {
-    const { nom, marque, categorie, slot, customPrompt, photoUrl } = req.body;
-    const studioImageUrl = await enhanceProductPhotoToStudio({
+    const { nom, marque, categorie, slot, customPrompt, photoUrl, variation = 0 } = req.body;
+    const studioResult = await enhanceProductPhotoToStudio({
       photoUrl: photoUrl || null,
       nom: nom || "Produit",
       marque: marque || "",
       categorie: categorie || "Produit",
       studioImagePrompt: customPrompt || "",
-      slot: slot || "principale"
+      slot: slot || "principale",
+      variation
     });
     res.json({
       success: true,
-      studioImageUrl
+      studioImageUrl: studioResult?.url || studioResult,
+      studioEngine: studioResult?.engine || null,
+      studioWarning: studioResult?.warning || null
     });
   } catch (err) {
     next(err);
