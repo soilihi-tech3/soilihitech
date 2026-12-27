@@ -3,9 +3,9 @@ const fs = require("fs");
 const path = require("path");
 
 // Clés API (lues dynamiquement depuis l'environnement)
-const getGroqKey = () => process.env.GROQ_API_KEY || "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";
-const getGeminiKey = () => process.env.GEMINI_API_KEY || "AQ.Ab8RN6LBUL64UdeO9MbYm2Ymz_zXrSARVAfdNauyrza9UUgNTA";
-const getCohereKey = () => process.env.COHERE_API_KEY || "cohere_YmSaRKT2vHne7045fNRyHXOMQDzzvQwxAGGm8MIj2ka1t1";
+const getGroqKey = () => process.env.GROQ_API_KEY || "";
+const getGeminiKey = () => process.env.GEMINI_API_KEY || "";
+const getCohereKey = () => process.env.COHERE_API_KEY || "";
 
 /**
  * Timeout fetch helper
@@ -226,7 +226,7 @@ async function callGemini(userPrompt, imageData = null) {
   const GEMINI_API_KEY = getGeminiKey();
   if (!GEMINI_API_KEY) throw new Error("Gemini API key non configurée");
 
-  const models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"];
+  const models = ["gemini-3-flash-preview", "gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-2.5-flash"];
   let lastErr = null;
 
   for (const model of models) {
@@ -444,7 +444,7 @@ async function tryGeminiStudioEdit(imageData, { nom, marque, categorie, variatio
   ];
 
   const prompt = stylePrompts[Math.abs(Number(variation) || 0) % stylePrompts.length];
-  const models = ["gemini-2.5-flash-image", "gemini-2.5-flash-image-preview", "gemini-2.0-flash-exp-image-generation"];
+  const models = ["gemini-2.5-flash-image", "gemini-3.1-flash-image", "gemini-3-pro-image"];
   let lastWarning = "Gemini image indisponible";
 
   for (const model of models) {
@@ -464,10 +464,15 @@ async function tryGeminiStudioEdit(imageData, { nom, marque, categorie, variatio
             responseModalities: ["IMAGE", "TEXT"]
           }
         })
-      }, 20000);
+      }, 12000);
 
       if (!res.ok) {
         const errTxt = await res.text().catch(() => "");
+        if (res.status === 429) {
+          lastWarning = "Quota Gemini Image épuisé (activez la facturation sur aistudio.google.com pour les modèles Gemini Image).";
+          console.warn("[AI Studio Gemini 429]:", errTxt.slice(0, 180));
+          break;
+        }
         lastWarning = `Gemini ${model} HTTP ${res.status}`;
         console.warn("[AI Studio Gemini]:", lastWarning, errTxt.slice(0, 180));
         continue;

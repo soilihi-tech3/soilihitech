@@ -3069,8 +3069,13 @@ export default function AdminProduits() {
                   <Sparkles size={13} color="#2563EB" /> 2. Photo Studio Cinématique IA
                 </span>
                 {aiPhotoModal.studioEngine && (
-                  <span style={{ fontSize: 11, fontWeight: 700, color: "#1E40AF", marginBottom: 8 }}>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: "#1E40AF", marginBottom: 4 }}>
                     {aiPhotoModal.studioEngine}
+                  </span>
+                )}
+                {aiPhotoModal.studioWarning && (
+                  <span style={{ fontSize: 10.5, color: "#B45309", marginBottom: 6, lineHeight: 1.3 }}>
+                    {aiPhotoModal.studioWarning}
                   </span>
                 )}
                 <div style={{
