@@ -213,70 +213,128 @@ export const formatPrice = (amount, devise) => {
   return `${formatted} ${symbol}`;
 };
 
+const parsePriceMap = (val) => {
+  if (!val) return null;
+  if (typeof val === "object") return val;
+  if (typeof val === "string") {
+    try { return JSON.parse(val); } catch (e) { return null; }
+  }
+  return null;
+};
+
 /**
- * Retourne le prix effectif du produit selon la devise active
- * Conserve la priorité sur prix / prixPromo (KMF) et prixSenegal / prixPromoSenegal (FCFA)
- * tout en supportant prixParDevise / prixPromoParDevise pour les autres devises (EUR, USD...).
+ * Retourne le détail complet des tarifs Détail & Gros pour une devise donnée et une quantité de ligne donnée.
  */
-export const getProductPrice = (product, activeCurrency = getActiveCurrency()) => {
-  if (!product) return 0;
+export const getProductPricingBreakdown = (product, activeCurrency = getActiveCurrency(), quantite = 1) => {
+  if (!product) {
+    return {
+      unitPrice: 0,
+      retailRegular: 0,
+      retailPromo: null,
+      retailEffective: 0,
+      wholesaleMinQty: 0,
+      wholesaleRegular: null,
+      wholesalePromo: null,
+      wholesaleEffective: null,
+      hasWholesale: false,
+      isWholesaleActive: false,
+      hasPromo: false
+    };
+  }
+
   const cleanCur = String(activeCurrency || "KMF").trim().toUpperCase();
   const normCur = cleanCur === "XOF" ? "FCFA" : cleanCur;
 
-  let prixMap = product.prixParDevise;
-  if (typeof prixMap === "string") {
-    try { prixMap = JSON.parse(prixMap); } catch (e) { prixMap = null; }
-  }
-  let promoMap = product.prixPromoParDevise;
-  if (typeof promoMap === "string") {
-    try { promoMap = JSON.parse(promoMap); } catch (e) { promoMap = null; }
-  }
+  const prixMap = parsePriceMap(product.prixParDevise);
+  const promoMap = parsePriceMap(product.prixPromoParDevise);
+  const grosMap = parsePriceMap(product.prixGrosParDevise);
+  const promoGrosMap = parsePriceMap(product.prixPromoGrosParDevise);
 
-  // Cas FCFA (Sénégal)
+  let retailRegular = 0;
+  let retailPromo = null;
+
   if (normCur === "FCFA") {
-    if (product.enPromo && product.prixPromoSenegal && Number(product.prixPromoSenegal) > 0) {
-      return Number(product.prixPromoSenegal);
+    retailRegular = Number(product.prixSenegal) > 0
+      ? Number(product.prixSenegal)
+      : (prixMap && Number(prixMap.FCFA) > 0 ? Number(prixMap.FCFA) : Number(product.prix || 0));
+    if (product.enPromo) {
+      if (Number(product.prixPromoSenegal) > 0) retailPromo = Number(product.prixPromoSenegal);
+      else if (promoMap && Number(promoMap.FCFA) > 0) retailPromo = Number(promoMap.FCFA);
+      else if (!(Number(product.prixSenegal) > 0) && Number(product.prixPromo) > 0) retailPromo = Number(product.prixPromo);
     }
-    if (product.enPromo && promoMap && typeof promoMap === "object" && Number(promoMap.FCFA) > 0) {
-      return Number(promoMap.FCFA);
+  } else if (normCur === "KMF") {
+    retailRegular = Number(product.prix) > 0
+      ? Number(product.prix)
+      : (prixMap && Number(prixMap.KMF) > 0 ? Number(prixMap.KMF) : 0);
+    if (product.enPromo) {
+      if (Number(product.prixPromo) > 0) retailPromo = Number(product.prixPromo);
+      else if (promoMap && Number(promoMap.KMF) > 0) retailPromo = Number(promoMap.KMF);
     }
-    if (product.prixSenegal && Number(product.prixSenegal) > 0) {
-      return Number(product.prixSenegal);
-    }
-    if (prixMap && typeof prixMap === "object" && Number(prixMap.FCFA) > 0) {
-      return Number(prixMap.FCFA);
-    }
-  }
-
-  // Cas KMF (Comores)
-  if (normCur === "KMF") {
-    if (product.enPromo && product.prixPromo && Number(product.prixPromo) > 0) {
-      return Number(product.prixPromo);
-    }
-    if (product.enPromo && promoMap && typeof promoMap === "object" && Number(promoMap.KMF) > 0) {
-      return Number(promoMap.KMF);
-    }
-    if (product.prix && Number(product.prix) > 0) {
-      return Number(product.prix);
-    }
-    if (prixMap && typeof prixMap === "object" && Number(prixMap.KMF) > 0) {
-      return Number(prixMap.KMF);
+  } else {
+    retailRegular = (prixMap && Number(prixMap[normCur]) > 0) ? Number(prixMap[normCur]) : Number(product.prix || 0);
+    if (product.enPromo) {
+      if (promoMap && Number(promoMap[normCur]) > 0) retailPromo = Number(promoMap[normCur]);
+      else if (!(prixMap && Number(prixMap[normCur]) > 0) && Number(product.prixPromo) > 0) retailPromo = Number(product.prixPromo);
     }
   }
 
-  // Autres devises (EUR, USD, GBP, etc.) via prixPromoParDevise / prixParDevise
-  if (product.enPromo && promoMap && typeof promoMap === "object" && Number(promoMap[normCur]) > 0) {
-    return Number(promoMap[normCur]);
-  }
-  if (prixMap && typeof prixMap === "object" && Number(prixMap[normCur]) > 0) {
-    return Number(prixMap[normCur]);
+  const retailHasPromo = Boolean(retailPromo && retailPromo > 0 && retailPromo < retailRegular);
+  const retailEffective = retailHasPromo ? retailPromo : retailRegular;
+
+  const wholesaleMinQty = Math.max(0, parseInt(product.quantiteMinGros || 0, 10) || 0);
+  let wholesaleRegular = null;
+  let wholesalePromo = null;
+
+  if (wholesaleMinQty > 0) {
+    if (normCur === "FCFA") {
+      if (Number(product.prixGrosSenegal) > 0) wholesaleRegular = Number(product.prixGrosSenegal);
+      else if (grosMap && Number(grosMap.FCFA) > 0) wholesaleRegular = Number(grosMap.FCFA);
+      if (product.enPromo) {
+        if (Number(product.prixPromoGrosSenegal) > 0) wholesalePromo = Number(product.prixPromoGrosSenegal);
+        else if (promoGrosMap && Number(promoGrosMap.FCFA) > 0) wholesalePromo = Number(promoGrosMap.FCFA);
+      }
+    } else if (normCur === "KMF") {
+      if (Number(product.prixGros) > 0) wholesaleRegular = Number(product.prixGros);
+      else if (grosMap && Number(grosMap.KMF) > 0) wholesaleRegular = Number(grosMap.KMF);
+      if (product.enPromo) {
+        if (Number(product.prixPromoGros) > 0) wholesalePromo = Number(product.prixPromoGros);
+        else if (promoGrosMap && Number(promoGrosMap.KMF) > 0) wholesalePromo = Number(promoGrosMap.KMF);
+      }
+    } else {
+      if (grosMap && Number(grosMap[normCur]) > 0) wholesaleRegular = Number(grosMap[normCur]);
+      else if (Number(product.prixGros) > 0) wholesaleRegular = Number(product.prixGros);
+      if (product.enPromo) {
+        if (promoGrosMap && Number(promoGrosMap[normCur]) > 0) wholesalePromo = Number(promoGrosMap[normCur]);
+        else if (Number(product.prixPromoGros) > 0) wholesalePromo = Number(product.prixPromoGros);
+      }
+    }
   }
 
-  // Fallback sur le prix principal
-  if (product.enPromo && product.prixPromo && Number(product.prixPromo) > 0) {
-    return Number(product.prixPromo);
-  }
-  return Number(product.prix || 0);
+  const hasWholesale = Boolean(wholesaleMinQty > 0 && wholesaleRegular && wholesaleRegular > 0);
+  const wholesaleHasPromo = Boolean(hasWholesale && wholesalePromo && wholesalePromo > 0 && wholesalePromo < wholesaleRegular);
+  const wholesaleEffective = hasWholesale ? (wholesaleHasPromo ? wholesalePromo : wholesaleRegular) : null;
+  const isWholesaleActive = Boolean(hasWholesale && Number(quantite || 1) >= wholesaleMinQty);
+
+  return {
+    unitPrice: isWholesaleActive ? wholesaleEffective : retailEffective,
+    retailRegular,
+    retailPromo: retailHasPromo ? retailPromo : null,
+    retailEffective,
+    wholesaleMinQty,
+    wholesaleRegular: hasWholesale ? wholesaleRegular : null,
+    wholesalePromo: wholesaleHasPromo ? wholesalePromo : null,
+    wholesaleEffective,
+    hasWholesale,
+    isWholesaleActive,
+    hasPromo: isWholesaleActive ? wholesaleHasPromo : retailHasPromo
+  };
+};
+
+/**
+ * Retourne le prix effectif du produit selon la devise active et la quantité de la ligne (détail ou gros)
+ */
+export const getProductPrice = (product, activeCurrency = getActiveCurrency(), quantite = 1) => {
+  return getProductPricingBreakdown(product, activeCurrency, quantite).unitPrice;
 };
 
 // Alias de compatibilité

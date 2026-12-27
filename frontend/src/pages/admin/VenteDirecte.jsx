@@ -8,7 +8,7 @@ import {
 import api from "../../api";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { subscribeRealtime } from "../../utils/realtime.js";
-import { formatPrice as fcfa, getActiveCurrency } from "../../utils/currency.js";
+import { formatPrice as fcfa, getActiveCurrency, getProductPricingBreakdown } from "../../utils/currency.js";
 import { SkeletonPOSGrid } from "../../components/Skeleton.jsx";
 import ReceiptModal from "../../components/ReceiptModal.jsx";
 import { saveCache, getCache, enqueueAction, saveOfflineSale } from "../../utils/offlineStorage.js";
@@ -281,14 +281,9 @@ export default function VenteDirecte() {
     }
   }, [activeCurrency]);
 
-  function getEffectivePrice(p, curr = activeCurrency) {
+  function getEffectivePrice(p, curr = activeCurrency, quantite = 1) {
     if (!p) return 0;
-    if (curr === "FCFA") {
-      if (p.enPromo && p.prixPromoSenegal) return Number(p.prixPromoSenegal);
-      return Number(p.prixSenegal || p.prix || 0);
-    }
-    if (p.enPromo && p.prixPromo) return Number(p.prixPromo);
-    return Number(p.prix || 0);
+    return getProductPricingBreakdown(p, curr, quantite).unitPrice;
   }
 
   async function load() {
@@ -490,7 +485,7 @@ export default function VenteDirecte() {
     if (item.prixVendu !== "" && item.prixVendu !== null && item.prixVendu !== undefined && !isNaN(Number(item.prixVendu)) && Number(item.prixVendu) >= 0) {
       return Number(item.prixVendu);
     }
-    return getEffectivePrice(item.product, activeCurrency);
+    return getEffectivePrice(item.product, activeCurrency, item.quantite);
   }
 
   const sousTotal = cart.reduce((sum, item) => {
@@ -1235,7 +1230,8 @@ export default function VenteDirecte() {
               ) : (
                 cart.map(item => {
                   const unitPrice = getItemUnitPrice(item);
-                  const catalogPrice = getEffectivePrice(item.product, activeCurrency);
+                  const pricingInfo = getProductPricingBreakdown(item.product, activeCurrency, item.quantite);
+                  const catalogPrice = pricingInfo.unitPrice;
                   const isCustomPrice = item.prixVendu !== "" && item.prixVendu !== null && item.prixVendu !== undefined;
 
                   return (
@@ -1257,6 +1253,15 @@ export default function VenteDirecte() {
                             <div style={{ fontSize: 11.5, color: "#2563EB", fontWeight: 700 }}>
                               {item.variantLabel}
                             </div>
+                          )}
+                          {pricingInfo.isWholesaleActive && !isCustomPrice && (
+                            <span style={{
+                              display: "inline-block", marginTop: 2, fontSize: 10.5, fontWeight: 800,
+                              background: "#F5F3FF", color: "#6D28D9", padding: "1px 6px",
+                              borderRadius: 6, border: "1px solid #DDD6FE"
+                            }}>
+                              Tarif Gros activé (≥ {pricingInfo.wholesaleMinQty})
+                            </span>
                           )}
                           <div style={{ fontSize: 12, color: "var(--forest)", fontWeight: 800, marginTop: 2 }}>
                             {fcfa(unitPrice, activeCurrency)} x {item.quantite} = {fcfa(unitPrice * item.quantite, activeCurrency)}

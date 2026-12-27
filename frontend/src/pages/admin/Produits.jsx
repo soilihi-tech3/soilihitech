@@ -8,7 +8,7 @@ import TablePagination from "../../components/TablePagination.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { subscribeRealtime } from "../../utils/realtime.js";
 
-import { formatPrice, formatPrice as fcfa, getBoutiqueCurrencies, getBoutiqueCurrencyCodes, getCurrencyMeta } from "../../utils/currency.js";
+import { formatPrice, formatPrice as fcfa, getBoutiqueCurrencies, getBoutiqueCurrencyCodes, getCurrencyMeta, getProductPricingBreakdown } from "../../utils/currency.js";
 
 export default function AdminProduits() {
   const { boutique, user, myBoutiques = [], activeBoutiqueId } = useAuth();
@@ -99,6 +99,13 @@ export default function AdminProduits() {
     prixPromoSenegal: "",
     prixParDevise: {},
     prixPromoParDevise: {},
+    quantiteMinGros: "",
+    prixGros: "",
+    prixPromoGros: "",
+    prixGrosSenegal: "",
+    prixPromoGrosSenegal: "",
+    prixGrosParDevise: {},
+    prixPromoGrosParDevise: {},
     enPromo: false,
     isNouveau: true,
     masquerSurSite: true, // Coché par défaut à l'ajout pour préparer le stock avant affichage sur le site
@@ -118,6 +125,20 @@ export default function AdminProduits() {
     modelesCompatibles: []
   };
   const [form, setForm] = useState(initialForm);
+  const [manualWholesalePromo, setManualWholesalePromo] = useState({});
+
+  const computeAutoPromoPrice = (normalVal, detailNormal, detailPromo, code) => {
+    const gNorm = Number(normalVal);
+    const dNorm = Number(detailNormal);
+    const dPromo = Number(detailPromo);
+    if (!gNorm || gNorm <= 0 || !dNorm || dNorm <= 0 || !dPromo || dPromo <= 0 || dPromo >= dNorm) {
+      return "";
+    }
+    const discountRatio = (dNorm - dPromo) / dNorm;
+    const raw = gNorm * (1 - discountRatio);
+    const rounded = (code === "KMF" || code === "FCFA") ? Math.round(raw) : Math.round(raw * 100) / 100;
+    return String(rounded);
+  };
 
   const currentBoutiqueObj = myBoutiques.find(b => Number(b.id) === Number(form.boutiqueId || activeBoutiqueId || boutique?.id)) || boutique;
   const boutiqueCurrencies = getBoutiqueCurrencies(boutique);
@@ -337,6 +358,12 @@ export default function AdminProduits() {
     const rawPrixPromoParDevise = (product.prixPromoParDevise && typeof product.prixPromoParDevise === "object")
       ? { ...product.prixPromoParDevise }
       : {};
+    const rawPrixGrosParDevise = (product.prixGrosParDevise && typeof product.prixGrosParDevise === "object")
+      ? { ...product.prixGrosParDevise }
+      : {};
+    const rawPrixPromoGrosParDevise = (product.prixPromoGrosParDevise && typeof product.prixPromoGrosParDevise === "object")
+      ? { ...product.prixPromoGrosParDevise }
+      : {};
     if (product.prix !== undefined && product.prix !== null && rawPrixParDevise.KMF === undefined) {
       rawPrixParDevise.KMF = product.prix;
     }
@@ -349,7 +376,20 @@ export default function AdminProduits() {
     if (product.prixPromoSenegal !== undefined && product.prixPromoSenegal !== null && rawPrixPromoParDevise.FCFA === undefined) {
       rawPrixPromoParDevise.FCFA = product.prixPromoSenegal;
     }
+    if (product.prixGros !== undefined && product.prixGros !== null && rawPrixGrosParDevise.KMF === undefined) {
+      rawPrixGrosParDevise.KMF = product.prixGros;
+    }
+    if (product.prixGrosSenegal !== undefined && product.prixGrosSenegal !== null && rawPrixGrosParDevise.FCFA === undefined) {
+      rawPrixGrosParDevise.FCFA = product.prixGrosSenegal;
+    }
+    if (product.prixPromoGros !== undefined && product.prixPromoGros !== null && rawPrixPromoGrosParDevise.KMF === undefined) {
+      rawPrixPromoGrosParDevise.KMF = product.prixPromoGros;
+    }
+    if (product.prixPromoGrosSenegal !== undefined && product.prixPromoGrosSenegal !== null && rawPrixPromoGrosParDevise.FCFA === undefined) {
+      rawPrixPromoGrosParDevise.FCFA = product.prixPromoGrosSenegal;
+    }
 
+    setManualWholesalePromo({});
     setForm({
       nom: product.nom || "",
       boutiqueId: product.boutiqueId || activeBoutiqueId || boutique?.id || "",
@@ -365,6 +405,13 @@ export default function AdminProduits() {
       prixPromoSenegal: product.prixPromoSenegal ?? "",
       prixParDevise: rawPrixParDevise,
       prixPromoParDevise: rawPrixPromoParDevise,
+      quantiteMinGros: product.quantiteMinGros ?? "",
+      prixGros: product.prixGros ?? "",
+      prixPromoGros: product.prixPromoGros ?? "",
+      prixGrosSenegal: product.prixGrosSenegal ?? "",
+      prixPromoGrosSenegal: product.prixPromoGrosSenegal ?? "",
+      prixGrosParDevise: rawPrixGrosParDevise,
+      prixPromoGrosParDevise: rawPrixPromoGrosParDevise,
       enPromo: Boolean(product.enPromo || product.prixPromo || Object.values(rawPrixPromoParDevise).some(v => Number(v) > 0)),
       isNouveau: Boolean(product.isNouveau),
       masquerSurSite: Boolean(product.masquerSurSite),
@@ -673,6 +720,11 @@ export default function AdminProduits() {
     // Sanitize: empty string → 0 or null
     const cleanPrixParDevise = {};
     const cleanPrixPromoParDevise = {};
+    const cleanPrixGrosParDevise = {};
+    const cleanPrixPromoGrosParDevise = {};
+    const parsedMinGros = form.quantiteMinGros !== "" && form.quantiteMinGros !== null ? parseInt(form.quantiteMinGros, 10) : null;
+    const resolvedMinGros = (parsedMinGros && !isNaN(parsedMinGros) && parsedMinGros > 0) ? parsedMinGros : null;
+
     formBoutiqueCurrencies.forEach((cur, idx) => {
       const code = cur.code;
       const rawVal = form.prixParDevise?.[code] !== undefined
@@ -688,6 +740,24 @@ export default function AdminProduits() {
         cleanPrixPromoParDevise[code] = Number(rawPromo);
       } else {
         cleanPrixPromoParDevise[code] = null;
+      }
+
+      const rawGros = form.prixGrosParDevise?.[code] !== undefined
+        ? form.prixGrosParDevise[code]
+        : (code === "KMF" ? form.prixGros : code === "FCFA" ? form.prixGrosSenegal : (idx === 0 ? form.prixGros : ""));
+      if (rawGros !== "" && rawGros !== null && rawGros !== undefined && Number(rawGros) > 0) {
+        cleanPrixGrosParDevise[code] = Number(rawGros);
+      } else {
+        cleanPrixGrosParDevise[code] = null;
+      }
+
+      const rawPromoGros = form.prixPromoGrosParDevise?.[code] !== undefined
+        ? form.prixPromoGrosParDevise[code]
+        : (code === "KMF" ? form.prixPromoGros : code === "FCFA" ? form.prixPromoGrosSenegal : (idx === 0 ? form.prixPromoGros : ""));
+      if (form.enPromo && rawPromoGros !== "" && rawPromoGros !== null && rawPromoGros !== undefined && Number(rawPromoGros) > 0) {
+        cleanPrixPromoGrosParDevise[code] = Number(rawPromoGros);
+      } else {
+        cleanPrixPromoGrosParDevise[code] = null;
       }
     });
 
@@ -705,6 +775,11 @@ export default function AdminProduits() {
       ? (cleanPrixPromoParDevise.FCFA ?? (form.prixPromoSenegal !== "" && form.prixPromoSenegal !== null ? Number(form.prixPromoSenegal) : null))
       : null;
 
+    const resolvedPrixGros = cleanPrixGrosParDevise.KMF ?? cleanPrixGrosParDevise[primaryCurrencyCode] ?? null;
+    const resolvedPrixPromoGros = form.enPromo ? (cleanPrixPromoGrosParDevise.KMF ?? cleanPrixPromoGrosParDevise[primaryCurrencyCode] ?? null) : null;
+    const resolvedPrixGrosSenegal = cleanPrixGrosParDevise.FCFA ?? null;
+    const resolvedPrixPromoGrosSenegal = form.enPromo ? (cleanPrixPromoGrosParDevise.FCFA ?? null) : null;
+
     const payload = {
       ...form,
       boutiqueId: form.boutiqueId ? Number(form.boutiqueId) : (activeBoutiqueId || boutique?.id),
@@ -714,6 +789,13 @@ export default function AdminProduits() {
       prixPromoSenegal: resolvedPrixPromoSenegal,
       prixParDevise: cleanPrixParDevise,
       prixPromoParDevise: cleanPrixPromoParDevise,
+      quantiteMinGros: resolvedMinGros,
+      prixGros: resolvedPrixGros,
+      prixPromoGros: resolvedPrixPromoGros,
+      prixGrosSenegal: resolvedPrixGrosSenegal,
+      prixPromoGrosSenegal: resolvedPrixPromoGrosSenegal,
+      prixGrosParDevise: cleanPrixGrosParDevise,
+      prixPromoGrosParDevise: cleanPrixPromoGrosParDevise,
       enPromo: Boolean(form.enPromo),
       isNouveau: Boolean(form.isNouveau),
       masquerSurSite: Boolean(form.masquerSurSite),
@@ -1983,7 +2065,29 @@ export default function AdminProduits() {
                     type="checkbox"
                     id="enPromo"
                     checked={form.enPromo}
-                    onChange={(e) => set("enPromo", e.target.checked)}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setForm(prev => {
+                        const updates = { ...prev, enPromo: checked };
+                        if (checked) {
+                          const nextPromoGrosMap = { ...(prev.prixPromoGrosParDevise || {}) };
+                          formBoutiqueCurrencies.forEach((c, idx) => {
+                            const cCode = c.code;
+                            const dNorm = prev.prixParDevise?.[cCode] ?? (cCode === "KMF" ? prev.prix : cCode === "FCFA" ? prev.prixSenegal : (idx === 0 ? prev.prix : ""));
+                            const dPromo = prev.prixPromoParDevise?.[cCode] ?? (cCode === "KMF" ? prev.prixPromo : cCode === "FCFA" ? prev.prixPromoSenegal : (idx === 0 ? prev.prixPromo : ""));
+                            const gNorm = prev.prixGrosParDevise?.[cCode] ?? (cCode === "KMF" ? prev.prixGros : cCode === "FCFA" ? prev.prixGrosSenegal : (idx === 0 ? prev.prixGros : ""));
+                            if (!manualWholesalePromo[cCode] && gNorm && dNorm && dPromo) {
+                              const calc = computeAutoPromoPrice(gNorm, dNorm, dPromo, cCode);
+                              if (calc !== "") nextPromoGrosMap[cCode] = calc;
+                            }
+                          });
+                          updates.prixPromoGrosParDevise = nextPromoGrosMap;
+                          if (nextPromoGrosMap.KMF !== undefined) updates.prixPromoGros = nextPromoGrosMap.KMF;
+                          if (nextPromoGrosMap.FCFA !== undefined) updates.prixPromoGrosSenegal = nextPromoGrosMap.FCFA;
+                        }
+                        return updates;
+                      });
+                    }}
                     style={{ width: 18, height: 18, accentColor: "var(--forest)", cursor: "pointer" }}
                   />
                   <label htmlFor="enPromo" style={{ fontWeight: 700, fontSize: 13.5, color: "var(--forest-dark)", cursor: "pointer", margin: 0 }}>
@@ -2000,6 +2104,40 @@ export default function AdminProduits() {
                 </span>
               </div>
 
+              {/* SEUIL DE VENTE EN GROS (PAR LIGNE DE PRODUIT) */}
+              <div style={{
+                marginBottom: 14,
+                padding: "12px 14px",
+                borderRadius: 10,
+                background: "var(--card, #FFFFFF)",
+                border: "1px dashed var(--line)"
+              }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: "var(--ink)" }}>
+                      Vente en Gros (Optionnel)
+                    </div>
+                    <div style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 2 }}>
+                      Le prix en gros s'applique automatiquement au client dès qu'il atteint ce nombre de pièces pour ce produit.
+                    </div>
+                  </div>
+                  <div style={{ width: 210 }}>
+                    <label style={{ display: "block", fontSize: 11.5, fontWeight: 700, color: "var(--muted)", marginBottom: 4 }}>
+                      À partir de combien de pièces ?
+                    </label>
+                    <input
+                      className="bs-input"
+                      type="number"
+                      min="2"
+                      step="1"
+                      placeholder="ex: 10 (laisser vide si détail seul)"
+                      value={form.quantiteMinGros}
+                      onChange={(e) => set("quantiteMinGros", e.target.value)}
+                    />
+                  </div>
+                </div>
+              </div>
+
               {formBoutiqueCurrencies.map((cur, idx) => {
                 const code = cur.code;
                 const isFirst = idx === 0;
@@ -2010,6 +2148,12 @@ export default function AdminProduits() {
                 const currentPromo = form.prixPromoParDevise?.[code] !== undefined
                   ? form.prixPromoParDevise[code]
                   : (code === "KMF" ? form.prixPromo : code === "FCFA" ? form.prixPromoSenegal : (isFirst ? form.prixPromo : ""));
+                const currentGros = form.prixGrosParDevise?.[code] !== undefined
+                  ? form.prixGrosParDevise[code]
+                  : (code === "KMF" ? form.prixGros : code === "FCFA" ? form.prixGrosSenegal : (isFirst ? form.prixGros : ""));
+                const currentPromoGros = form.prixPromoGrosParDevise?.[code] !== undefined
+                  ? form.prixPromoGrosParDevise[code]
+                  : (code === "KMF" ? form.prixPromoGros : code === "FCFA" ? form.prixPromoGrosSenegal : (isFirst ? form.prixPromoGros : ""));
 
                 const handleNormalChange = (val) => {
                   setForm(prev => {
@@ -2017,6 +2161,17 @@ export default function AdminProduits() {
                     const updates = { prixParDevise: nextMap };
                     if (code === "KMF" || isFirst) updates.prix = val;
                     if (code === "FCFA") updates.prixSenegal = val;
+
+                    const dPromo = prev.prixPromoParDevise?.[code] ?? (code === "KMF" ? prev.prixPromo : code === "FCFA" ? prev.prixPromoSenegal : "");
+                    const gNorm = prev.prixGrosParDevise?.[code] ?? (code === "KMF" ? prev.prixGros : code === "FCFA" ? prev.prixGrosSenegal : "");
+                    if (prev.enPromo && !manualWholesalePromo[code] && gNorm && val && dPromo) {
+                      const autoGrosPromo = computeAutoPromoPrice(gNorm, val, dPromo, code);
+                      if (autoGrosPromo !== "") {
+                        updates.prixPromoGrosParDevise = { ...(prev.prixPromoGrosParDevise || {}), [code]: autoGrosPromo };
+                        if (code === "KMF" || isFirst) updates.prixPromoGros = autoGrosPromo;
+                        if (code === "FCFA") updates.prixPromoGrosSenegal = autoGrosPromo;
+                      }
+                    }
                     return { ...prev, ...updates };
                   });
                 };
@@ -2027,6 +2182,45 @@ export default function AdminProduits() {
                     const updates = { prixPromoParDevise: nextMap };
                     if (code === "KMF" || isFirst) updates.prixPromo = val;
                     if (code === "FCFA") updates.prixPromoSenegal = val;
+
+                    const dNorm = prev.prixParDevise?.[code] ?? (code === "KMF" ? prev.prix : code === "FCFA" ? prev.prixSenegal : "");
+                    const gNorm = prev.prixGrosParDevise?.[code] ?? (code === "KMF" ? prev.prixGros : code === "FCFA" ? prev.prixGrosSenegal : "");
+                    if (prev.enPromo && !manualWholesalePromo[code] && gNorm && dNorm) {
+                      const autoGrosPromo = computeAutoPromoPrice(gNorm, dNorm, val, code);
+                      updates.prixPromoGrosParDevise = { ...(prev.prixPromoGrosParDevise || {}), [code]: autoGrosPromo };
+                      if (code === "KMF" || isFirst) updates.prixPromoGros = autoGrosPromo;
+                      if (code === "FCFA") updates.prixPromoGrosSenegal = autoGrosPromo;
+                    }
+                    return { ...prev, ...updates };
+                  });
+                };
+
+                const handleGrosChange = (val) => {
+                  setForm(prev => {
+                    const nextGrosMap = { ...(prev.prixGrosParDevise || {}), [code]: val };
+                    const updates = { prixGrosParDevise: nextGrosMap };
+                    if (code === "KMF" || isFirst) updates.prixGros = val;
+                    if (code === "FCFA") updates.prixGrosSenegal = val;
+
+                    const dNorm = prev.prixParDevise?.[code] ?? (code === "KMF" ? prev.prix : code === "FCFA" ? prev.prixSenegal : "");
+                    const dPromo = prev.prixPromoParDevise?.[code] ?? (code === "KMF" ? prev.prixPromo : code === "FCFA" ? prev.prixPromoSenegal : "");
+                    if (prev.enPromo && !manualWholesalePromo[code] && val && dNorm && dPromo) {
+                      const autoGrosPromo = computeAutoPromoPrice(val, dNorm, dPromo, code);
+                      updates.prixPromoGrosParDevise = { ...(prev.prixPromoGrosParDevise || {}), [code]: autoGrosPromo };
+                      if (code === "KMF" || isFirst) updates.prixPromoGros = autoGrosPromo;
+                      if (code === "FCFA") updates.prixPromoGrosSenegal = autoGrosPromo;
+                    }
+                    return { ...prev, ...updates };
+                  });
+                };
+
+                const handlePromoGrosChange = (val) => {
+                  setManualWholesalePromo(prevM => ({ ...prevM, [code]: val !== "" }));
+                  setForm(prev => {
+                    const nextPromoGrosMap = { ...(prev.prixPromoGrosParDevise || {}), [code]: val };
+                    const updates = { prixPromoGrosParDevise: nextPromoGrosMap };
+                    if (code === "KMF" || isFirst) updates.prixPromoGros = val;
+                    if (code === "FCFA") updates.prixPromoGrosSenegal = val;
                     return { ...prev, ...updates };
                   });
                 };
@@ -2086,6 +2280,51 @@ export default function AdminProduits() {
                             `-${Math.round(((Number(currentNormal) - Number(currentPromo)) / Number(currentNormal)) * 100)} % de remise`
                           ) : (
                             "Aucune promo active"
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* LIGNE TARIF EN GROS POUR CETTE DEVISE */}
+                    <div className="bs-form-row-3" style={{ marginTop: 10 }}>
+                      <div className="bs-input-group">
+                        <label>Prix en Gros ({code}) {form.quantiteMinGros ? `(dès ${form.quantiteMinGros} pcs)` : ""}</label>
+                        <input
+                          className="bs-input"
+                          type="number"
+                          step="any"
+                          placeholder={`ex: ${code === "EUR" || code === "USD" ? "19.90" : "400"}`}
+                          value={currentGros}
+                          onChange={(e) => handleGrosChange(e.target.value)}
+                        />
+                      </div>
+
+                      <div className="bs-input-group">
+                        <label>Prix Promo Gros ({code})</label>
+                        <input
+                          className="bs-input"
+                          type="number"
+                          step="any"
+                          disabled={!form.enPromo}
+                          placeholder={form.enPromo ? "Calculé auto selon % détail (modifiable)" : "Activez la promo"}
+                          value={currentPromoGros}
+                          onChange={(e) => handlePromoGrosChange(e.target.value)}
+                        />
+                      </div>
+
+                      <div className="bs-input-group">
+                        <label>Réduction Gros ({code})</label>
+                        <div style={{
+                          height: 44, boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center",
+                          padding: "0 14px", background: "#F5F3FF", borderRadius: 8, border: "1.5px solid #DDD6FE",
+                          fontWeight: 800, color: "#6D28D9", fontSize: 13, textAlign: "center"
+                        }}>
+                          {form.enPromo && currentPromoGros && Number(currentGros) > 0 && Number(currentPromoGros) < Number(currentGros) ? (
+                            `-${Math.round(((Number(currentGros) - Number(currentPromoGros)) / Number(currentGros)) * 100)} % sur gros`
+                          ) : Number(currentGros) > 0 && Number(currentNormal) > Number(currentGros) ? (
+                            `-${Math.round(((Number(currentNormal) - Number(currentGros)) / Number(currentNormal)) * 100)} % vs détail`
+                          ) : (
+                            "Tarif gros libre"
                           )}
                         </div>
                       </div>

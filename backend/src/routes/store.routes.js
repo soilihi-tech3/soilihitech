@@ -389,13 +389,33 @@ router.post("/:slug/orders", loadBoutique, authenticate, requireRole("client"), 
       if (product.masquerSurSite) { await t.rollback(); return res.status(400).json({ message: `Le produit "${product.nom}" n'est pas disponible pour la commande en ligne.` }); }
       if (product.stock < item.quantite) { await t.rollback(); return res.status(409).json({ message: `Stock insuffisant pour ${product.nom}.` }); }
 
+      const normDev = String(devise || req.boutique?.devise || "KMF").trim().toUpperCase();
+      const activeDev = normDev === "XOF" ? "FCFA" : normDev;
+      const parseMap = (v) => {
+        if (!v) return {};
+        if (typeof v === "object") return v;
+        try { return JSON.parse(v) || {}; } catch (e) { return {}; }
+      };
+      const pMap = parseMap(product.prixParDevise);
+      const pPromoMap = parseMap(product.prixPromoParDevise);
+      const gMap = parseMap(product.prixGrosParDevise);
+      const gPromoMap = parseMap(product.prixPromoGrosParDevise);
+
       let prixUnitaire;
-      if (devise === "FCFA") {
-        prixUnitaire = (product.prixPromoSenegal && Number(product.prixPromoSenegal) > 0)
+      if (activeDev === "FCFA") {
+        prixUnitaire = (product.enPromo && product.prixPromoSenegal && Number(product.prixPromoSenegal) > 0)
           ? Number(product.prixPromoSenegal)
-          : (product.prixSenegal && Number(product.prixSenegal) > 0 ? Number(product.prixSenegal) : Number(product.prixPromo || product.prix));
+          : (product.enPromo && Number(pPromoMap.FCFA) > 0
+            ? Number(pPromoMap.FCFA)
+            : (product.prixSenegal && Number(product.prixSenegal) > 0
+              ? Number(product.prixSenegal)
+              : (Number(pMap.FCFA) > 0 ? Number(pMap.FCFA) : Number((product.enPromo && product.prixPromo) ? product.prixPromo : product.prix))));
+      } else if (activeDev === "KMF") {
+        prixUnitaire = Number((product.enPromo && product.prixPromo) ? product.prixPromo : product.prix);
       } else {
-        prixUnitaire = Number(product.prixPromo || product.prix);
+        prixUnitaire = (product.enPromo && Number(pPromoMap[activeDev]) > 0)
+          ? Number(pPromoMap[activeDev])
+          : (Number(pMap[activeDev]) > 0 ? Number(pMap[activeDev]) : Number((product.enPromo && product.prixPromo) ? product.prixPromo : product.prix));
       }
 
       // Ajustement tarifaire par modèle ou couleur si configuré
@@ -405,7 +425,7 @@ router.post("/:slug/orders", loadBoutique, authenticate, requireRole("client"), 
       if (item.couleur && Array.isArray(productCouleurs)) {
         const cMatch = productCouleurs.find(c => c.nom === item.couleur);
         if (cMatch) {
-          if (devise === "FCFA" && cMatch.prixFCFA && Number(cMatch.prixFCFA) > 0) {
+          if (activeDev === "FCFA" && cMatch.prixFCFA && Number(cMatch.prixFCFA) > 0) {
             prixUnitaire = Number(cMatch.prixFCFA);
           } else if (cMatch.prixKMF && Number(cMatch.prixKMF) > 0) {
             prixUnitaire = Number(cMatch.prixKMF);
@@ -416,11 +436,33 @@ router.post("/:slug/orders", loadBoutique, authenticate, requireRole("client"), 
       if (item.modele && Array.isArray(productModeles)) {
         const mMatch = productModeles.find(m => m.nom === item.modele || m.nomComplet === item.modele || `${m.brandNom} ${m.nom}` === item.modele);
         if (mMatch) {
-          if (devise === "FCFA" && mMatch.prixFCFA && Number(mMatch.prixFCFA) > 0) {
+          if (activeDev === "FCFA" && mMatch.prixFCFA && Number(mMatch.prixFCFA) > 0) {
             prixUnitaire = Number(mMatch.prixFCFA);
           } else if (mMatch.prixKMF && Number(mMatch.prixKMF) > 0) {
             prixUnitaire = Number(mMatch.prixKMF);
           }
+        }
+      }
+
+      // Activation du tarif en gros UNIQUEMENT pour cette ligne si item.quantite >= quantiteMinGros
+      const minGros = Number(product.quantiteMinGros || 0);
+      if (minGros > 0 && Number(item.quantite || 0) >= minGros) {
+        let grosNormal = 0;
+        let grosPromo = 0;
+        if (activeDev === "FCFA") {
+          grosNormal = Number(product.prixGrosSenegal) > 0 ? Number(product.prixGrosSenegal) : (Number(gMap.FCFA) > 0 ? Number(gMap.FCFA) : 0);
+          grosPromo = Number(product.prixPromoGrosSenegal) > 0 ? Number(product.prixPromoGrosSenegal) : (Number(gPromoMap.FCFA) > 0 ? Number(gPromoMap.FCFA) : 0);
+        } else if (activeDev === "KMF") {
+          grosNormal = Number(product.prixGros) > 0 ? Number(product.prixGros) : (Number(gMap.KMF) > 0 ? Number(gMap.KMF) : 0);
+          grosPromo = Number(product.prixPromoGros) > 0 ? Number(product.prixPromoGros) : (Number(gPromoMap.KMF) > 0 ? Number(gPromoMap.KMF) : 0);
+        } else {
+          grosNormal = Number(gMap[activeDev]) > 0 ? Number(gMap[activeDev]) : (Number(product.prixGros) > 0 ? Number(product.prixGros) : 0);
+          grosPromo = Number(gPromoMap[activeDev]) > 0 ? Number(gPromoMap[activeDev]) : (Number(product.prixPromoGros) > 0 ? Number(product.prixPromoGros) : 0);
+        }
+        if (product.enPromo && grosPromo > 0) {
+          prixUnitaire = grosPromo;
+        } else if (grosNormal > 0) {
+          prixUnitaire = grosNormal;
         }
       }
 

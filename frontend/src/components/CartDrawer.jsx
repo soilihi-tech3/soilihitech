@@ -5,7 +5,7 @@ import { useCart } from "../context/CartContext.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { processWhatsAppOrder } from "../utils/whatsappOrder.js";
 
-import { formatPrice as fcfa, getActiveCurrency, getProductPrice } from "../utils/currency.js";
+import { formatPrice as fcfa, getActiveCurrency, getProductPricingBreakdown } from "../utils/currency.js";
 
 export default function CartDrawer({ onClose }) {
   const { cart, updateQuantite, setExactQuantite, removeFromCart, subtotal, clearCart, showToast } = useCart();
@@ -147,21 +147,20 @@ export default function CartDrawer({ onClose }) {
               {cart.map((l, index) => {
                 const itemKey = l.cartKey || (l.product ? `${l.product.id}_${l.selectedModele || ''}_${l.selectedCouleur || ''}` : String(l.id));
                 const isSenegal = activeCurrency === "FCFA";
-                
-                let prix = getProductPrice(l.product, activeCurrency);
-                if (isSenegal && l.selectedPriceFCFA && Number(l.selectedPriceFCFA) > 0) {
-                  prix = Number(l.selectedPriceFCFA);
-                } else if (!isSenegal && l.selectedPriceKMF && Number(l.selectedPriceKMF) > 0) {
-                  prix = Number(l.selectedPriceKMF);
+                const pricing = getProductPricingBreakdown(l.product, activeCurrency, l.quantite);
+
+                let prix = pricing.unitPrice;
+                if (!pricing.isWholesaleActive) {
+                  if (isSenegal && l.selectedPriceFCFA && Number(l.selectedPriceFCFA) > 0) {
+                    prix = Number(l.selectedPriceFCFA);
+                  } else if (!isSenegal && l.selectedPriceKMF && Number(l.selectedPriceKMF) > 0) {
+                    prix = Number(l.selectedPriceKMF);
+                  }
                 }
 
                 const lineTotal = prix * l.quantite;
-                const regularPrice = isSenegal && l.product?.prixSenegal && Number(l.product.prixSenegal) > 0
-                  ? Number(l.product.prixSenegal)
-                  : Number(l.product?.prix || 0);
-                const hasPromo = !l.selectedPriceFCFA && !l.selectedPriceKMF && (isSenegal 
-                  ? (l.product?.prixPromoSenegal && Number(l.product.prixPromoSenegal) > 0)
-                  : (l.product?.prixPromo && Number(l.product.prixPromo) > 0));
+                const regularPrice = pricing.isWholesaleActive ? pricing.retailEffective : pricing.retailRegular;
+                const hasPromo = pricing.isWholesaleActive || (!l.selectedPriceFCFA && !l.selectedPriceKMF && Boolean(pricing.retailPromo));
 
                 return (
                   <div key={itemKey} style={{
@@ -215,12 +214,17 @@ export default function CartDrawer({ onClose }) {
                         )}
                       </div>
 
-                      <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
-                        {fcfa(prix, activeCurrency)} {l.product?.unite ? `/ ${l.product.unite}` : ""}
+                      <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        <span>{fcfa(prix, activeCurrency)} {l.product?.unite ? `/ ${l.product.unite}` : ""}</span>
+                        {pricing.isWholesaleActive && (
+                          <span style={{ fontSize: 10.5, fontWeight: 800, color: "#6D28D9", background: "#F5F3FF", padding: "1px 6px", borderRadius: 6, border: "1px solid #DDD6FE" }}>
+                            Tarif Gros (≥ {pricing.wholesaleMinQty})
+                          </span>
+                        )}
                       </div>
-                      {hasPromo && (
-                        <div style={{ fontSize: 11, color: "var(--accent)", fontWeight: 600, marginTop: 2 }}>
-                          PROMO · <span style={{ textDecoration: "line-through", color: "var(--muted)" }}>{fcfa(regularPrice, activeCurrency)}</span>
+                      {hasPromo && regularPrice > prix && (
+                        <div style={{ fontSize: 11, color: pricing.isWholesaleActive ? "#6D28D9" : "var(--accent)", fontWeight: 600, marginTop: 2 }}>
+                          {pricing.isWholesaleActive ? "GROS" : "PROMO"} · <span style={{ textDecoration: "line-through", color: "var(--muted)" }}>{fcfa(regularPrice, activeCurrency)}</span>
                         </div>
                       )}
 

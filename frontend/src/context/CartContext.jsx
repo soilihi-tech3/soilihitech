@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 import { toast } from "react-hot-toast";
-import { getProductPrice } from "../utils/currency.js";
+import { getProductPrice, getProductPricingBreakdown } from "../utils/currency.js";
 
 const CartContext = createContext(null);
 
@@ -302,13 +302,18 @@ export function CartProvider({ children }) {
   }, []);
 
   const getLinePrice = (line, currency) => {
+    const qty = Number(line?.quantite || 1);
+    const pricing = line?.product ? getProductPricingBreakdown(line.product, currency, qty) : null;
+    if (pricing && pricing.isWholesaleActive && pricing.wholesaleEffective > 0) {
+      return pricing.wholesaleEffective;
+    }
     if (currency === "FCFA" && line.selectedPriceFCFA && Number(line.selectedPriceFCFA) > 0) {
       return Number(line.selectedPriceFCFA);
     }
     if (currency !== "FCFA" && line.selectedPriceKMF && Number(line.selectedPriceKMF) > 0) {
       return Number(line.selectedPriceKMF);
     }
-    return line.product ? getProductPrice(line.product, currency) : 0;
+    return line.product ? getProductPrice(line.product, currency, qty) : 0;
   };
 
   const subtotal = cart.reduce(

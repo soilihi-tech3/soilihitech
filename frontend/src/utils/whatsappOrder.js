@@ -41,7 +41,7 @@ export function formatWhatsAppOrderMessage({ boutique, user, cart, subtotal, fra
   text += `*Détail des articles commandés :*\n`;
 
   cart.forEach((l, index) => {
-    const prix = getProductPrice(l.product, activeCurrency);
+    const prix = getProductPrice(l.product, activeCurrency, l.quantite);
     const itemTotal = prix * l.quantite;
     const itemTotalFormatted = formatPrice(itemTotal, activeCurrency);
     const unitPriceFormatted = formatPrice(prix, activeCurrency);

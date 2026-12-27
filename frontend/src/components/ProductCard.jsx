@@ -5,7 +5,7 @@ import Stars from "./Stars.jsx";
 import { useCart } from "../context/CartContext.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 
-import { formatPrice as fcfa, getActiveCurrency, getProductPrice } from "../utils/currency.js";
+import { formatPrice as fcfa, getActiveCurrency, getProductPrice, getProductPricingBreakdown } from "../utils/currency.js";
 
 export default function ProductCard({ product, isFavorisPage }) {
   const navigate = useNavigate();
@@ -56,15 +56,9 @@ export default function ProductCard({ product, isFavorisPage }) {
   }, []);
 
   // Détermination dynamique des prix selon la devise choisie
-  const isSenegal = activeCurrency === "FCFA";
-  const regularPrice = isSenegal && product.prixSenegal && Number(product.prixSenegal) > 0
-    ? Number(product.prixSenegal)
-    : Number(product.prix || 0);
-
-  const promoPrice = isSenegal && product.prixPromoSenegal && Number(product.prixPromoSenegal) > 0
-    ? Number(product.prixPromoSenegal)
-    : (product.enPromo && product.prixPromo ? Number(product.prixPromo) : null);
-
+  const pricing = getProductPricingBreakdown(product, activeCurrency, 1);
+  const regularPrice = pricing.retailRegular;
+  const promoPrice = pricing.retailPromo;
   const hasPromo = Boolean(promoPrice && promoPrice < regularPrice);
   const promoPercent = hasPromo && promoPrice ? Math.round(((regularPrice - promoPrice) / regularPrice) * 100) : 0;
 
@@ -192,6 +186,18 @@ export default function ProductCard({ product, isFavorisPage }) {
             <span className="bs-price">{fcfa(regularPrice, activeCurrency)}</span>
           )}
         </div>
+
+        {pricing.hasWholesale && (
+          <div style={{
+            display: "inline-flex", alignItems: "center", gap: 4, flexWrap: "wrap",
+            fontSize: 11, fontWeight: 700, color: "#6D28D9",
+            background: "#F5F3FF", border: "1px solid #DDD6FE",
+            padding: "2px 8px", borderRadius: 6, marginTop: 4
+          }}>
+            <span>Gros dès {pricing.wholesaleMinQty} {product.unite || "pcs"} :</span>
+            <span style={{ fontWeight: 800 }}>{fcfa(pricing.wholesaleEffective, activeCurrency)}</span>
+          </div>
+        )}
 
         <div className="bs-rating">
           <Stars note={noteMoyenne} size={12} />

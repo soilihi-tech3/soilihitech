@@ -11,7 +11,7 @@ import { subscribeRealtime } from "../../utils/realtime.js";
 import { Skel } from "../../components/Skeleton.jsx";
 import { readCache, writeCache } from "../../utils/swrCache.js";
 
-import { formatPrice as fcfa, getActiveCurrency } from "../../utils/currency.js";
+import { formatPrice as fcfa, getActiveCurrency, getProductPricingBreakdown } from "../../utils/currency.js";
 
 export default function ProductDetail() {
   const { id } = useParams();
@@ -480,17 +480,13 @@ export default function ProductDetail() {
     ? modelesList
     : modelesList.filter(m => m.brandNom === selectedBrandFilter);
 
-  // Dynamic pricing calculation
+  // Dynamic pricing calculation (Détail & Gros selon la quantité choisie)
   const isSenegal = activeCurrency === "FCFA";
-  const regularBase = isSenegal && product.prixSenegal && Number(product.prixSenegal) > 0
-    ? Number(product.prixSenegal)
-    : Number(product.prix);
+  const pricing = getProductPricingBreakdown(product, activeCurrency, quantity);
+  const regularBase = pricing.retailRegular;
+  const promoBase = pricing.retailPromo;
 
-  const promoBase = isSenegal && product.prixPromoSenegal && Number(product.prixPromoSenegal) > 0
-    ? Number(product.prixPromoSenegal)
-    : (!isSenegal && product.prixPromo ? Number(product.prixPromo) : null);
-
-  const basePrice = promoBase || regularBase;
+  const basePrice = pricing.unitPrice;
   let currentPrice = basePrice;
   let isCustomVariantPrice = false;
 
@@ -498,15 +494,17 @@ export default function ProductDetail() {
   const couleurPrice = selectedCouleur ? (isSenegal ? selectedCouleur.prixFCFA : selectedCouleur.prixKMF) : null;
   const senteurPrice = selectedSenteur ? (isSenegal ? selectedSenteur.prixFCFA : selectedSenteur.prixKMF) : null;
 
-  if (modelePrice && Number(modelePrice) > 0) {
-    currentPrice = Number(modelePrice);
-    isCustomVariantPrice = Number(modelePrice) !== Number(basePrice);
-  } else if (couleurPrice && Number(couleurPrice) > 0) {
-    currentPrice = Number(couleurPrice);
-    isCustomVariantPrice = Number(couleurPrice) !== Number(basePrice);
-  } else if (senteurPrice && Number(senteurPrice) > 0) {
-    currentPrice = Number(senteurPrice);
-    isCustomVariantPrice = Number(senteurPrice) !== Number(basePrice);
+  if (!pricing.isWholesaleActive) {
+    if (modelePrice && Number(modelePrice) > 0) {
+      currentPrice = Number(modelePrice);
+      isCustomVariantPrice = Number(modelePrice) !== Number(basePrice);
+    } else if (couleurPrice && Number(couleurPrice) > 0) {
+      currentPrice = Number(couleurPrice);
+      isCustomVariantPrice = Number(couleurPrice) !== Number(basePrice);
+    } else if (senteurPrice && Number(senteurPrice) > 0) {
+      currentPrice = Number(senteurPrice);
+      isCustomVariantPrice = Number(senteurPrice) !== Number(basePrice);
+    }
   }
 
   // Helper pour lire le stock spécifique d'une variante
@@ -1143,9 +1141,24 @@ export default function ProductDetail() {
             </div>
           )}
 
-          {/* PRIX DYNAMIQUE */}
-          <div className="bs-price-row" style={{ fontSize: 24, marginBottom: 18 }}>
-            {promoBase && !isCustomVariantPrice ? (
+          {/* PRIX DYNAMIQUE (DÉTAIL & GROS) */}
+          <div className="bs-price-row" style={{ fontSize: 24, marginBottom: pricing.hasWholesale ? 10 : 18 }}>
+            {pricing.isWholesaleActive ? (
+              <>
+                <span className="bs-price barre" style={{ fontSize: 20, color: "var(--muted)", textDecoration: "line-through" }}>
+                  {fcfa(pricing.retailEffective, activeCurrency)}
+                </span>
+                <span className="bs-price" style={{ fontSize: 32, color: "#6D28D9", fontWeight: 900 }}>
+                  {fcfa(currentPrice, activeCurrency)}
+                </span>
+                <span style={{
+                  fontSize: 12, fontWeight: 800, padding: "3px 10px", borderRadius: 999,
+                  background: "#F5F3FF", color: "#6D28D9", border: "1px solid #DDD6FE"
+                }}>
+                  Tarif Gros activé
+                </span>
+              </>
+            ) : promoBase && !isCustomVariantPrice ? (
               <>
                 <span className="bs-price barre" style={{ fontSize: 20, color: "var(--muted)", textDecoration: "line-through" }}>
                   {fcfa(regularBase, activeCurrency)}
@@ -1165,6 +1178,55 @@ export default function ProductDetail() {
               </span>
             )}
           </div>
+
+          {/* ENCART TARIF EN GROS (AFFICHÉ UNIQUEMENT SI CONFIGURÉ) */}
+          {pricing.hasWholesale && (
+            <div style={{
+              marginBottom: 18,
+              padding: "12px 16px",
+              borderRadius: 14,
+              background: pricing.isWholesaleActive ? "#F5F3FF" : "var(--paper)",
+              border: pricing.isWholesaleActive ? "1.5px solid #8B5CF6" : "1px solid var(--line)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 10
+            }}>
+              <div>
+                <div style={{ fontSize: 13.5, fontWeight: 800, color: pricing.isWholesaleActive ? "#5B21B6" : "var(--ink)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <Tag size={15} color="#7C3AED" />
+                  <span>
+                    Prix en gros dès {pricing.wholesaleMinQty} {product.unite || "pièces"} :{" "}
+                    <strong style={{ color: "#6D28D9" }}>{fcfa(pricing.wholesaleEffective, activeCurrency)}</strong>
+                    {pricing.wholesalePromo && (
+                      <span style={{ marginLeft: 6, textDecoration: "line-through", color: "var(--muted)", fontWeight: 600, fontSize: 12.5 }}>
+                        {fcfa(pricing.wholesaleRegular, activeCurrency)}
+                      </span>
+                    )}
+                  </span>
+                </div>
+                <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 3 }}>
+                  {pricing.isWholesaleActive
+                    ? `Total pour ${quantity} ${product.unite || "pièces"} : ${fcfa(currentPrice * quantity, activeCurrency)}`
+                    : `Ajoutez ${Math.max(1, pricing.wholesaleMinQty - quantity)} ${product.unite || "pièce(s)"} de plus pour bénéficier du prix en gros (Total actuel : ${fcfa(currentPrice * quantity, activeCurrency)}).`}
+                </div>
+              </div>
+              {!pricing.isWholesaleActive && (Number(product.stock ?? 0) >= pricing.wholesaleMinQty) && (
+                <button
+                  type="button"
+                  onClick={() => setQuantity(pricing.wholesaleMinQty)}
+                  style={{
+                    padding: "6px 12px", borderRadius: 10, border: "1px solid #C4B5FD",
+                    background: "#FFFFFF", color: "#6D28D9", fontWeight: 800, fontSize: 12,
+                    cursor: "pointer"
+                  }}
+                >
+                  Passer à {pricing.wholesaleMinQty}
+                </button>
+              )}
+            </div>
+          )}
 
           {/* ── SELECTEUR DE MODÈLES DE TÉLÉPHONES (STYLE SHEIN / ALIEXPRESS) ── */}
           {modelesList.length > 0 && (
