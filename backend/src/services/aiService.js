@@ -501,16 +501,124 @@ async function tryGeminiStudioEdit(imageData, { nom, marque, categorie, variatio
 }
 
 /**
- * Amélioration locale Studio Cinématique via Sharp sur la VRAIE photo du produit :
- * 1. Analyse les bords pour détourer proprement un fond uni/simple (table, mur, drap...) et le remplacer
- *    par un fond studio cinématique blanc nacré avec ombre douce au sol.
- * 2. Améliore la netteté, le contraste, la luminosité et l'éclat des couleurs tout en gardant exactement le même produit.
+ * Détecte précisément le rectangle englobant du produit réel (en excluant mains, doigts, table, comptoir)
+ * via Gemini 3 Vision -> bascule automatique sur Cohere Vision si Gemini est indisponible.
  */
-async function enhancePhotoCinematicStudio(rawBuffer, variation = 0) {
+async function detectProductRegionWithVision(imageData) {
+  if (!imageData?.base64) return null;
+
+  const regionPrompt = `Analyze this product photo. Return ONLY a strict JSON object identifying ONLY the main commercial product (or its retail package) and EXCLUDING any human hand, fingers, arm, counter, desk, or room background:
+{"box_2d":[ymin,xmin,ymax,xmax],"product_color":"light|dark|mixed","has_hand":true|false}
+Coordinates must be integers from 0 to 1000.`;
+
+  const GEMINI_API_KEY = getGeminiKey();
+  if (GEMINI_API_KEY) {
+    for (const model of ["gemini-3-flash-preview", "gemini-3.5-flash-lite"]) {
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`;
+        const res = await fetchWithTimeout(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{
+              parts: [
+                { text: regionPrompt },
+                { inlineData: { mimeType: imageData.mimeType, data: imageData.base64 } }
+              ]
+            }],
+            generationConfig: { temperature: 0.1, maxOutputTokens: 250 }
+          })
+        }, 8000);
+        if (res.ok) {
+          const d = await res.json();
+          const txt = d?.candidates?.[0]?.content?.parts?.[0]?.text;
+          const parsed = cleanAndParseJson(txt);
+          if (parsed && Array.isArray(parsed.box_2d) && parsed.box_2d.length === 4) {
+            return { ...parsed, visionProvider: `Gemini Vision (${model})` };
+          }
+        }
+      } catch (e) {}
+    }
+  }
+
+  const COHERE_API_KEY = getCohereKey();
+  if (COHERE_API_KEY) {
+    for (const model of ["command-a-vision-07-2025", "c4ai-aya-vision-32b"]) {
+      try {
+        const res = await fetchWithTimeout("https://api.cohere.com/v2/chat", {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${COHERE_API_KEY}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            model,
+            messages: [{
+              role: "user",
+              content: [
+                { type: "text", text: regionPrompt },
+                { type: "image_url", image_url: { url: `data:${imageData.mimeType};base64,${imageData.base64}` } }
+              ]
+            }],
+            temperature: 0.1,
+            max_tokens: 250
+          })
+        }, 12000);
+        if (res.ok) {
+          const d = await res.json();
+          const txt = d?.message?.content?.[0]?.text;
+          const parsed = cleanAndParseJson(txt);
+          if (parsed && Array.isArray(parsed.box_2d) && parsed.box_2d.length === 4) {
+            return { ...parsed, visionProvider: `Cohere Vision (${model})` };
+          }
+        }
+      } catch (e) {}
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Amélioration locale Studio Cinématique via Sharp + Vision :
+ * 1. Recadre automatiquement sur le produit exact détecté par Vision (supprime mains, doigts, comptoir, mur).
+ * 2. Nettoie les résidus de peau ou d'ombre sur la bordure externe avec adoucissement des contours.
+ * 3. Place le produit réel nettoyé et sublimé sur un podium studio cinématique avec ombre réaliste.
+ */
+async function enhancePhotoCinematicStudio(rawBuffer, variation = 0, visionRegion = null) {
   const SIZE = 1000;
   const styleIdx = Math.abs(Number(variation) || 0) % 4;
-  const { data: srcRaw, info } = await sharp(rawBuffer)
-    .rotate()
+
+  // Normaliser orientation & dimensions d'origine
+  const rotatedBuf = await sharp(rawBuffer).rotate().toBuffer();
+  const baseMeta = await sharp(rotatedBuf).metadata();
+  const origW = baseMeta.width || 800;
+  const origH = baseMeta.height || 800;
+
+  let workingBuf = rotatedBuf;
+  let croppedByVision = false;
+
+  if (visionRegion && Array.isArray(visionRegion.box_2d) && visionRegion.box_2d.length === 4) {
+    const [ymin, xmin, ymax, xmax] = visionRegion.box_2d.map(Number);
+    if (
+      Number.isFinite(ymin) && Number.isFinite(xmin) &&
+      Number.isFinite(ymax) && Number.isFinite(xmax) &&
+      ymax > ymin + 80 && xmax > xmin + 80 &&
+      ymin >= 0 && xmin >= 0 && ymax <= 1000 && xmax <= 1000
+    ) {
+      const boxAreaRatio = ((ymax - ymin) * (xmax - xmin)) / 1000000;
+      if (boxAreaRatio < 0.94 && boxAreaRatio > 0.04) {
+        const left = Math.max(0, Math.round((xmin / 1000) * origW));
+        const top = Math.max(0, Math.round((ymin / 1000) * origH));
+        const width = Math.min(origW - left, Math.max(20, Math.round(((xmax - xmin) / 1000) * origW)));
+        const height = Math.min(origH - top, Math.max(20, Math.round(((ymax - ymin) / 1000) * origH)));
+        workingBuf = await sharp(rotatedBuf).extract({ left, top, width, height }).toBuffer();
+        croppedByVision = true;
+      }
+    }
+  }
+
+  const { data: srcRaw, info } = await sharp(workingBuf)
     .resize(740, 740, { fit: "inside", withoutEnlargement: false })
     .ensureAlpha()
     .raw()
@@ -519,182 +627,255 @@ async function enhancePhotoCinematicStudio(rawBuffer, variation = 0) {
   const w = info.width;
   const h = info.height;
   const totalPx = w * h;
-
-  // Échantillonner les pixels de la bordure externe (épaisseur 3px)
-  const borderSamples = [];
-  const margin = Math.min(4, Math.floor(Math.min(w, h) / 10));
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      if (x < margin || x >= w - margin || y < margin || y >= h - margin) {
-        const idx = (y * w + x) * 4;
-        borderSamples.push([srcRaw[idx], srcRaw[idx + 1], srcRaw[idx + 2]]);
-      }
-    }
-  }
-
-  let meanR = 255, meanG = 255, meanB = 255;
-  for (const [r, g, b] of borderSamples) {
-    meanR += r; meanG += g; meanB += b;
-  }
-  const nSamples = Math.max(1, borderSamples.length);
-  meanR /= nSamples; meanG /= nSamples; meanB /= nSamples;
-
-  let varianceSum = 0;
-  for (const [r, g, b] of borderSamples) {
-    const dr = r - meanR, dg = g - meanG, db = b - meanB;
-    varianceSum += dr * dr + dg * dg + db * db;
-  }
-  const stdDev = Math.sqrt(varianceSum / nSamples);
-
-  // Tenter le nettoyage de fond par flood-fill depuis les bords si la bordure est suffisamment homogène
-  let didCleanBackground = false;
   let productLayerBuffer = null;
 
-  if (stdDev <= 52 && totalPx > 0) {
+  if (croppedByVision && totalPx > 0) {
+    // Nettoyer uniquement la frange externe (6% du bord) des traces de peau/doigts et d'ombre sombre
+    const outRaw = Buffer.from(srcRaw);
+    const edgeMarginX = Math.max(6, Math.round(w * 0.065));
+    const edgeMarginY = Math.max(5, Math.round(h * 0.05));
     const visited = new Uint8Array(totalPx);
-    const bgMask = new Uint8Array(totalPx); // 1 = arrière-plan supprimé
-    const queue = new Int32Array(totalPx);
-    let qHead = 0, qTail = 0;
+    const bgMask = new Uint8Array(totalPx);
+    const q = new Int32Array(totalPx);
+    let qh = 0, qt = 0;
 
-    const maxGlobalDist = Math.max(36, Math.min(68, stdDev * 1.65 + 24));
-    const maxStepDist = 26;
-
-    const colorDistToMean = (idx) => {
-      const dr = srcRaw[idx] - meanR;
-      const dg = srcRaw[idx + 1] - meanG;
-      const db = srcRaw[idx + 2] - meanB;
-      return Math.sqrt(dr * dr + dg * dg + db * db);
+    const prodColor = String(visionRegion?.product_color || "mixed").toLowerCase();
+    const isExtraneousBorderPixel = (idx) => {
+      const r = outRaw[idx], g = outRaw[idx + 1], b = outRaw[idx + 2];
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      const isSkin = r > 70 && r > g + 10 && r > b + 16;
+      const isDarkShadowBg = prodColor !== "dark" && lum < 98 && (Math.max(r, g, b) - Math.min(r, g, b) < 42);
+      return isSkin || isDarkShadowBg;
     };
 
-    const enqueue = (p) => {
+    const enq = (p) => {
       if (visited[p]) return;
-      const d = colorDistToMean(p * 4);
-      if (d <= maxGlobalDist) {
+      if (isExtraneousBorderPixel(p * 4)) {
         visited[p] = 1;
         bgMask[p] = 1;
-        queue[qTail++] = p;
+        q[qt++] = p;
       }
     };
 
-    for (let x = 0; x < w; x++) {
-      enqueue(x);
-      enqueue((h - 1) * w + x);
-    }
-    for (let y = 0; y < h; y++) {
-      enqueue(y * w);
-      enqueue(y * w + (w - 1));
-    }
+    for (let x = 0; x < w; x++) { enq(x); enq((h - 1) * w + x); }
+    for (let y = 0; y < h; y++) { enq(y * w); enq(y * w + (w - 1)); }
 
-    const dirs = [-1, 1, -w, w];
-    while (qHead < qTail) {
-      const cur = queue[qHead++];
-      const curIdx = cur * 4;
-      const cx = cur % w;
-      const cy = Math.floor(cur / w);
-
-      for (let d = 0; d < 4; d++) {
-        const nx = d === 0 ? cx - 1 : d === 1 ? cx + 1 : cx;
-        const ny = d === 2 ? cy - 1 : d === 3 ? cy + 1 : cy;
-        if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
-        const np = ny * w + nx;
-        if (visited[np]) continue;
-        visited[np] = 1;
-
-        const nIdx = np * 4;
-        const distMean = colorDistToMean(nIdx);
-        const stepDr = srcRaw[nIdx] - srcRaw[curIdx];
-        const stepDg = srcRaw[nIdx + 1] - srcRaw[curIdx + 1];
-        const stepDb = srcRaw[nIdx + 2] - srcRaw[curIdx + 2];
-        const distStep = Math.sqrt(stepDr * stepDr + stepDg * stepDg + stepDb * stepDb);
-
-        if (distMean <= maxGlobalDist && distStep <= maxStepDist) {
-          bgMask[np] = 1;
-          queue[qTail++] = np;
-        }
+    while (qh < qt) {
+      const p = q[qh++];
+      const cx = p % w, cy = Math.floor(p / w);
+      const nbs = [
+        cx > 0 ? p - 1 : -1,
+        cx < w - 1 ? p + 1 : -1,
+        cy > 0 ? p - w : -1,
+        cy < h - 1 ? p + w : -1
+      ];
+      for (const np of nbs) {
+        if (np < 0 || visited[np]) continue;
+        const nx = np % w, ny = Math.floor(np / w);
+        if (nx >= edgeMarginX && nx < w - edgeMarginX && ny >= edgeMarginY && ny < h - edgeMarginY) continue;
+        enq(np);
       }
     }
 
-    const removedRatio = qTail / totalPx;
-    if (removedRatio >= 0.08 && removedRatio <= 0.88) {
-      const outRaw = Buffer.from(srcRaw);
-
-      // Adoucir les contours (feathering 1px autour de la frontière objet/fond)
+    // Supprimer les micro-îlots sombres isolés dans la zone externe + adoucir les bords
+    if (qt / totalPx < 0.35) {
       for (let y = 1; y < h - 1; y++) {
         for (let x = 1; x < w - 1; x++) {
           const p = y * w + x;
           if (bgMask[p]) {
             outRaw[p * 4 + 3] = 0;
           } else {
-            let bgNeighbors = 0;
-            if (bgMask[p - 1]) bgNeighbors++;
-            if (bgMask[p + 1]) bgNeighbors++;
-            if (bgMask[p - w]) bgNeighbors++;
-            if (bgMask[p + w]) bgNeighbors++;
-            if (bgNeighbors > 0) {
-              outRaw[p * 4 + 3] = bgNeighbors >= 3 ? 90 : bgNeighbors === 2 ? 170 : 225;
+            let bgN = 0;
+            if (bgMask[p - 1]) bgN++;
+            if (bgMask[p + 1]) bgN++;
+            if (bgMask[p - w]) bgN++;
+            if (bgMask[p + w]) bgN++;
+            if (bgN >= 3) {
+              bgMask[p] = 1;
+              outRaw[p * 4 + 3] = 0;
+            } else if (bgN === 2) {
+              outRaw[p * 4 + 3] = 135;
+            } else if (bgN === 1) {
+              outRaw[p * 4 + 3] = 210;
             }
           }
         }
       }
-      // Bords externes transparents
       for (let x = 0; x < w; x++) {
         if (bgMask[x]) outRaw[x * 4 + 3] = 0;
         const bp = (h - 1) * w + x;
         if (bgMask[bp]) outRaw[bp * 4 + 3] = 0;
       }
       for (let y = 0; y < h; y++) {
-        const lp = y * w;
-        if (bgMask[lp]) outRaw[lp * 4 + 3] = 0;
+        if (bgMask[y * w]) outRaw[(y * w) * 4 + 3] = 0;
         const rp = y * w + (w - 1);
         if (bgMask[rp]) outRaw[rp * 4 + 3] = 0;
       }
-
-      try {
-        const trimmedPng = await sharp(outRaw, { raw: { width: w, height: h, channels: 4 } })
-          .trim({ threshold: 12 })
-          .resize(780, 780, { fit: "inside", withoutEnlargement: false })
-          .modulate({ brightness: 1.05, saturation: 1.12 })
-          .sharpen({ sigma: 1.15, m1: 0.65, m2: 1.5 })
-          .png()
-          .toBuffer();
-        productLayerBuffer = trimmedPng;
-        didCleanBackground = true;
-      } catch (trimErr) {
-        didCleanBackground = false;
-      }
     }
-  }
 
-  // Fallback sûr si fond complexe : améliorer lumière, contraste & netteté sur la photo complète dans un cadre studio doux
-  if (!didCleanBackground || !productLayerBuffer) {
-    const enhancedPhoto = await sharp(rawBuffer)
-      .rotate()
-      .resize(840, 840, { fit: "inside", withoutEnlargement: false })
-      .modulate({ brightness: 1.06, saturation: 1.14 })
+    const cleanedPng = await sharp(outRaw, { raw: { width: w, height: h, channels: 4 } })
+      .modulate({ brightness: 1.07, saturation: 1.1 })
       .sharpen({ sigma: 1.2, m1: 0.7, m2: 1.6 })
       .png()
-      .toBuffer({ resolveWithObject: true });
-
-    const pw = enhancedPhoto.info.width;
-    const ph = enhancedPhoto.info.height;
-    const radius = 26;
+      .toBuffer();
 
     const maskSvg = Buffer.from(
-      `<svg width="${pw}" height="${ph}" xmlns="http://www.w3.org/2000/svg"><rect x="0" y="0" width="${pw}" height="${ph}" rx="${radius}" ry="${radius}" fill="#ffffff"/></svg>`
+      `<svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg"><rect x="0" y="0" width="${w}" height="${h}" rx="20" ry="20" fill="#ffffff"/></svg>`
     );
 
-    productLayerBuffer = await sharp(enhancedPhoto.data)
-      .ensureAlpha()
+    productLayerBuffer = await sharp(cleanedPng)
       .composite([{ input: maskSvg, blend: "dest-in" }])
       .png()
       .toBuffer();
+  } else {
+    // Photo plein cadre sans main autour : détourage de fond uniforme par flood-fill si bordure homogène
+    const borderSamples = [];
+    const margin = Math.min(4, Math.floor(Math.min(w, h) / 10));
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (x < margin || x >= w - margin || y < margin || y >= h - margin) {
+          const idx = (y * w + x) * 4;
+          borderSamples.push([srcRaw[idx], srcRaw[idx + 1], srcRaw[idx + 2]]);
+        }
+      }
+    }
+
+    let meanR = 255, meanG = 255, meanB = 255;
+    for (const [r, g, b] of borderSamples) {
+      meanR += r; meanG += g; meanB += b;
+    }
+    const nSamples = Math.max(1, borderSamples.length);
+    meanR /= nSamples; meanG /= nSamples; meanB /= nSamples;
+
+    let varianceSum = 0;
+    for (const [r, g, b] of borderSamples) {
+      const dr = r - meanR, dg = g - meanG, db = b - meanB;
+      varianceSum += dr * dr + dg * dg + db * db;
+    }
+    const stdDev = Math.sqrt(varianceSum / nSamples);
+
+    if (stdDev <= 52 && totalPx > 0) {
+      const visited = new Uint8Array(totalPx);
+      const bgMask = new Uint8Array(totalPx);
+      const queue = new Int32Array(totalPx);
+      let qHead = 0, qTail = 0;
+
+      const maxGlobalDist = Math.max(36, Math.min(68, stdDev * 1.65 + 24));
+      const maxStepDist = 26;
+
+      const colorDistToMean = (idx) => {
+        const dr = srcRaw[idx] - meanR;
+        const dg = srcRaw[idx + 1] - meanG;
+        const db = srcRaw[idx + 2] - meanB;
+        return Math.sqrt(dr * dr + dg * dg + db * db);
+      };
+
+      const enqueue = (p) => {
+        if (visited[p]) return;
+        if (colorDistToMean(p * 4) <= maxGlobalDist) {
+          visited[p] = 1;
+          bgMask[p] = 1;
+          queue[qTail++] = p;
+        }
+      };
+
+      for (let x = 0; x < w; x++) { enqueue(x); enqueue((h - 1) * w + x); }
+      for (let y = 0; y < h; y++) { enqueue(y * w); enqueue(y * w + (w - 1)); }
+
+      while (qHead < qTail) {
+        const cur = queue[qHead++];
+        const curIdx = cur * 4;
+        const cx = cur % w, cy = Math.floor(cur / w);
+
+        for (let d = 0; d < 4; d++) {
+          const nx = d === 0 ? cx - 1 : d === 1 ? cx + 1 : cx;
+          const ny = d === 2 ? cy - 1 : d === 3 ? cy + 1 : cy;
+          if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+          const np = ny * w + nx;
+          if (visited[np]) continue;
+          visited[np] = 1;
+
+          const nIdx = np * 4;
+          const distMean = colorDistToMean(nIdx);
+          const stepDr = srcRaw[nIdx] - srcRaw[curIdx];
+          const stepDg = srcRaw[nIdx + 1] - srcRaw[curIdx + 1];
+          const stepDb = srcRaw[nIdx + 2] - srcRaw[curIdx + 2];
+          const distStep = Math.sqrt(stepDr * stepDr + stepDg * stepDg + stepDb * stepDb);
+
+          if (distMean <= maxGlobalDist && distStep <= maxStepDist) {
+            bgMask[np] = 1;
+            queue[qTail++] = np;
+          }
+        }
+      }
+
+      const removedRatio = qTail / totalPx;
+      if (removedRatio >= 0.08 && removedRatio <= 0.88) {
+        const outRaw = Buffer.from(srcRaw);
+        for (let y = 1; y < h - 1; y++) {
+          for (let x = 1; x < w - 1; x++) {
+            const p = y * w + x;
+            if (bgMask[p]) {
+              outRaw[p * 4 + 3] = 0;
+            } else {
+              let bgNeighbors = 0;
+              if (bgMask[p - 1]) bgNeighbors++;
+              if (bgMask[p + 1]) bgNeighbors++;
+              if (bgMask[p - w]) bgNeighbors++;
+              if (bgMask[p + w]) bgNeighbors++;
+              if (bgNeighbors > 0) {
+                outRaw[p * 4 + 3] = bgNeighbors >= 3 ? 90 : bgNeighbors === 2 ? 170 : 225;
+              }
+            }
+          }
+        }
+        for (let x = 0; x < w; x++) {
+          if (bgMask[x]) outRaw[x * 4 + 3] = 0;
+          const bp = (h - 1) * w + x;
+          if (bgMask[bp]) outRaw[bp * 4 + 3] = 0;
+        }
+        for (let y = 0; y < h; y++) {
+          if (bgMask[y * w]) outRaw[(y * w) * 4 + 3] = 0;
+          const rp = y * w + (w - 1);
+          if (bgMask[rp]) outRaw[rp * 4 + 3] = 0;
+        }
+
+        productLayerBuffer = await sharp(outRaw, { raw: { width: w, height: h, channels: 4 } })
+          .resize(760, 760, { fit: "inside", withoutEnlargement: false })
+          .modulate({ brightness: 1.06, saturation: 1.12 })
+          .sharpen({ sigma: 1.2, m1: 0.7, m2: 1.5 })
+          .png()
+          .toBuffer();
+      }
+    }
+
+    if (!productLayerBuffer) {
+      const enhancedPhoto = await sharp(workingBuf)
+        .resize(800, 800, { fit: "inside", withoutEnlargement: false })
+        .modulate({ brightness: 1.07, saturation: 1.14 })
+        .sharpen({ sigma: 1.25, m1: 0.7, m2: 1.6 })
+        .png()
+        .toBuffer({ resolveWithObject: true });
+
+      const pw = enhancedPhoto.info.width;
+      const ph = enhancedPhoto.info.height;
+      const maskSvg = Buffer.from(
+        `<svg width="${pw}" height="${ph}" xmlns="http://www.w3.org/2000/svg"><rect x="0" y="0" width="${pw}" height="${ph}" rx="24" ry="24" fill="#ffffff"/></svg>`
+      );
+
+      productLayerBuffer = await sharp(enhancedPhoto.data)
+        .ensureAlpha()
+        .composite([{ input: maskSvg, blend: "dest-in" }])
+        .png()
+        .toBuffer();
+    }
   }
 
   const pMeta = await sharp(productLayerBuffer).metadata();
   const pw = pMeta.width || 700;
   const ph = pMeta.height || 700;
   const shadowWidth = Math.round(Math.min(780, pw * 0.9));
-  const shadowY = Math.min(SIZE - 64, Math.round(SIZE / 2 + ph / 2 - 8));
+  const shadowY = Math.min(SIZE - 64, Math.round(SIZE / 2 + ph / 2 - 6));
   const floorY = Math.max(Math.round(SIZE * 0.62), shadowY - 38);
 
   const themes = [
@@ -706,7 +887,7 @@ async function enhancePhotoCinematicStudio(rawBuffer, variation = 0) {
       floorTop: "#FFFFFF",
       floorBot: "#E2E8F0",
       halo: "rgba(255,255,255,0.95)",
-      shadowAlpha: "0.28"
+      shadowAlpha: "0.30"
     },
     {
       name: "Marbre Crème Luxe",
@@ -716,7 +897,7 @@ async function enhancePhotoCinematicStudio(rawBuffer, variation = 0) {
       floorTop: "#FBF7F0",
       floorBot: "#E7DAC7",
       halo: "rgba(255,251,235,0.9)",
-      shadowAlpha: "0.26"
+      shadowAlpha: "0.28"
     },
     {
       name: "Cinématique Sombre Luxe",
@@ -736,12 +917,11 @@ async function enhancePhotoCinematicStudio(rawBuffer, variation = 0) {
       floorTop: "#F8FAFC",
       floorBot: "#DBEAFE",
       halo: "rgba(255,255,255,0.9)",
-      shadowAlpha: "0.25"
+      shadowAlpha: "0.26"
     }
   ];
   const theme = themes[styleIdx];
 
-  // Fond studio cinématique : dégradé radial lumineux + horizon studio 3D + halo + ombre douce réaliste
   const studioSvg = Buffer.from(`
     <svg width="${SIZE}" height="${SIZE}" xmlns="http://www.w3.org/2000/svg">
       <defs>
@@ -751,7 +931,7 @@ async function enhancePhotoCinematicStudio(rawBuffer, variation = 0) {
           <stop offset="100%" stop-color="${theme.bgEdge}" />
         </radialGradient>
         <linearGradient id="floorGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stop-color="${theme.floorTop}" stop-opacity="0.88" />
+          <stop offset="0%" stop-color="${theme.floorTop}" stop-opacity="0.90" />
           <stop offset="100%" stop-color="${theme.floorBot}" stop-opacity="0.98" />
         </linearGradient>
         <radialGradient id="backHalo" cx="50%" cy="48%" r="44%">
@@ -767,7 +947,7 @@ async function enhancePhotoCinematicStudio(rawBuffer, variation = 0) {
       <rect width="${SIZE}" height="${SIZE}" fill="url(#studioBg)" />
       <rect x="0" y="${floorY}" width="${SIZE}" height="${SIZE - floorY}" fill="url(#floorGrad)" />
       <circle cx="${SIZE / 2}" cy="${Math.round(SIZE * 0.46)}" r="360" fill="url(#backHalo)" />
-      <ellipse cx="${SIZE / 2}" cy="${shadowY}" rx="${Math.round(shadowWidth / 2)}" ry="30" fill="url(#groundShadow)" />
+      <ellipse cx="${SIZE / 2}" cy="${shadowY}" rx="${Math.round(shadowWidth / 2)}" ry="28" fill="url(#groundShadow)" />
     </svg>
   `);
 
@@ -778,49 +958,71 @@ async function enhancePhotoCinematicStudio(rawBuffer, variation = 0) {
 
   return {
     url: `data:image/jpeg;base64,${finalJpeg.toString("base64")}`,
-    engine: `Studio Cinématique (${theme.name})`
+    engine: `Studio Cinématique IA · ${theme.name}`
   };
 }
 
 /**
- * Améliore la photo réelle fournie en rendu Studio Cinématique (Gemini en priorité, sinon Sharp Studio)
+ * Améliore la photo réelle fournie en rendu Studio Cinématique (Gemini Image -> Détourage Vision Gemini/Cohere + Sharp Studio)
  */
 async function enhanceProductPhotoToStudio({ photoUrl, nom, marque, categorie, studioImagePrompt, slot = "principale", variation = 0 }) {
-  let geminiWarning = null;
-
   if (photoUrl) {
     const imageData = await parseImageData(photoUrl);
     if (imageData && imageData.rawBuffer) {
-      // 1. Tenter retouche générative Gemini (si clé Gemini valide configurée)
+      // 1. Tenter retouche générative Gemini Image (si quota/facturation active)
       const geminiResult = await tryGeminiStudioEdit(imageData, { nom, marque, categorie, variation });
       if (geminiResult && geminiResult.url) {
         return geminiResult;
       }
-      geminiWarning = geminiResult?.warning || null;
 
-      // 2. Retouche Studio Cinématique haute précision via Sharp (conserve 100% le même produit)
+      // 2. Détourage intelligent guidé par Vision (Gemini Vision -> Cohere Vision) + rendu Studio Cinématique
       try {
-        const sharpRes = await enhancePhotoCinematicStudio(imageData.rawBuffer, variation);
+        const visionRegion = await detectProductRegionWithVision(imageData);
+        const sharpRes = await enhancePhotoCinematicStudio(imageData.rawBuffer, variation, visionRegion);
         return {
           url: sharpRes.url,
           engine: sharpRes.engine,
-          warning: geminiWarning
+          warning: null
         };
       } catch (err) {
-        console.warn("[AI Photo Studio] Échec traitement Sharp:", err.message);
+        console.warn("[AI Photo Studio] Échec traitement Studio:", err.message);
       }
     }
   }
 
+  // 3. Sans photo source : génération Flux + recadrage propre sans filigrane
+  const genUrl = await generateCleanStudioFromPrompt({ nom, marque, categorie, studioImagePrompt, slot, variation });
   return {
-    url: generateStudioPhotoUrl({ nom, marque, categorie, studioImagePrompt, slot, variation }),
-    engine: "Générateur IA Studio",
-    warning: geminiWarning
+    url: genUrl,
+    engine: "Studio IA Génératif",
+    warning: null
   };
 }
 
+async function generateCleanStudioFromPrompt({ nom, marque, categorie, studioImagePrompt, slot = "principale", variation = 0 }) {
+  const rawUrl = generateStudioPhotoUrl({ nom, marque, categorie, studioImagePrompt, slot, variation });
+  try {
+    const r = await fetchWithTimeout(rawUrl, {}, 18000);
+    if (r.ok && (r.headers.get("content-type") || "").includes("image")) {
+      const buf = Buffer.from(await r.arrayBuffer());
+      const meta = await sharp(buf).metadata();
+      const w = meta.width || 900;
+      const h = meta.height || 900;
+      // Retirer la bande inférieure (6%) pour supprimer tout filigrane éventuel
+      const cropH = Math.max(100, Math.round(h * 0.93));
+      const cleanBuf = await sharp(buf)
+        .extract({ left: 0, top: 0, width: w, height: cropH })
+        .resize(1000, 1000, { fit: "cover" })
+        .jpeg({ quality: 92 })
+        .toBuffer();
+      return `data:image/jpeg;base64,${cleanBuf.toString("base64")}`;
+    }
+  } catch (e) {}
+  return rawUrl;
+}
+
 /**
- * Génération d'une image de secours uniquement lorsqu'aucune photo réelle n'a été uploadée
+ * Génération d'une image via Pollinations Flux uniquement lorsqu'aucune photo réelle n'a été uploadée
  */
 function generateStudioPhotoUrl({ nom, marque, categorie, studioImagePrompt, slot = "principale", variation = 0 }) {
   const subject = (studioImagePrompt && studioImagePrompt.length > 10)
@@ -840,7 +1042,7 @@ function generateStudioPhotoUrl({ nom, marque, categorie, studioImagePrompt, slo
   const fullPrompt = `commercial product advertising photography of ${subject}, ${angle}, soft studio lighting, sharp focus, 8k resolution, centered, no watermark`;
   const cleanPrompt = encodeURIComponent(fullPrompt.replace(/[^a-zA-Z0-9 ,.-]/g, "").slice(0, 300));
   const seed = Math.floor(Math.random() * 900000) + 1000 + (Number(variation) || 0);
-  return `https://image.pollinations.ai/prompt/${cleanPrompt}?width=800&height=800&nologo=true&model=turbo&seed=${seed}`;
+  return `https://image.pollinations.ai/prompt/${cleanPrompt}?width=900&height=900&nologo=true&model=flux&seed=${seed}`;
 }
 
 module.exports = {
