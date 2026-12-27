@@ -215,13 +215,11 @@ export default function ProductDetail() {
   const [zoomPos, setZoomPos] = useState({ x: 50, y: 50 });
   const [isZoomed, setIsZoomed] = useState(false);
 
-  // Share modal & prepared image file state
+  // Share modal state
   const [showShareModal, setShowShareModal] = useState(false);
-  const [preparedShareFile, setPreparedShareFile] = useState(null);
 
   useEffect(() => {
     setShowShareModal(false);
-    setPreparedShareFile(null);
   }, [id]);
 
   const getFavKey = () => (user && user.id ? `favorites_user_${user.id}` : "favorites_guest");
@@ -256,7 +254,10 @@ export default function ProductDetail() {
     recentSliderRef.current.scrollBy({ left: dir === "left" ? -320 : 320, behavior: "smooth" });
   };
 
+  const [notFound, setNotFound] = useState(false);
+
   function load() {
+    setNotFound(false);
     api.get(`/store/${SLUG}/products/${id}`).then((res) => {
       setProduct(res.data);
       writeCache(`product:${id}`, res.data);
@@ -265,7 +266,11 @@ export default function ProductDetail() {
           setRelated(r.data.filter(p => p.id !== res.data.id).slice(0, 10));
         }).catch(() => {});
       }
-    }).catch(() => {});
+    }).catch((err) => {
+      if (err?.response?.status === 404 && !product) {
+        setNotFound(true);
+      }
+    });
   }
 
   const scrollSlider = (direction) => {
@@ -276,6 +281,9 @@ export default function ProductDetail() {
   };
 
   useEffect(() => {
+    const initial = location.state?.product || readCache(`product:${id}`) || null;
+    setProduct(initial);
+    setNotFound(false);
     load();
     const unsub = subscribeRealtime((detail) => {
       if (detail.type === "product_updated") {
@@ -302,6 +310,23 @@ export default function ProductDetail() {
     const y = Math.max(0, Math.min(100, ((e.clientY - top) / height) * 100));
     setZoomPos({ x, y });
   }
+
+  if (notFound) return (
+    <div className="container" style={{ minHeight: "70vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "32px 16px" }}>
+      <div style={{
+        background: "var(--card, #fff)", border: "1px solid var(--line, #E2E8F0)", borderRadius: 20,
+        padding: "36px 28px", maxWidth: 440, width: "100%", textAlign: "center", boxShadow: "var(--shadow-sm)"
+      }}>
+        <h2 style={{ margin: "0 0 8px", color: "var(--ink)" }}>Produit indisponible</h2>
+        <p style={{ margin: "0 0 20px", fontSize: 14, color: "var(--muted)" }}>
+          Cet article n'est plus disponible ou le lien a expiré.
+        </p>
+        <Link to="/catalogue" className="bs-btn-primary" style={{ display: "inline-flex", alignItems: "center", gap: 8, textDecoration: "none", padding: "10px 22px" }}>
+          Voir tout le catalogue
+        </Link>
+      </div>
+    </div>
+  );
 
   if (!product) return (
     <div className="container" role="status" aria-label="Chargement" style={{ minHeight: "75vh", padding: "32px 16px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 32 }}>
@@ -680,92 +705,8 @@ export default function ProductDetail() {
     const caption = `✨ *${product.nom}*\n${priceLine}${brandLine}${variantLine}\n\n📝 ${shortDesc}\n\n🛍️ *Commander sur ${boutiqueName} :*\n${shareUrl}`;
     const statusCaption = `✨ *${product.nom}*\n${priceLine}${brandLine}${variantLine}\n\n📝 ${shortDesc}\n\n🛍️ ${boutiqueName} — ${shareUrl}`;
 
-    return { boutiqueName, variantParts, shortDesc, shareUrl, caption, statusCaption };
+    return { boutiqueName, variantParts, shortDesc, shareUrl, caption };
   };
-
-  const createJpegFileFromSrc = async (imgSrc) => {
-    const safeName = (product.nom || "produit")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/gi, "-")
-      .replace(/^-+|-+$/g, "") || "produit";
-    const fileName = `${safeName}.jpg`;
-
-    const blobToJpegFile = (blob) => new Promise((resolve, reject) => {
-      const objUrl = URL.createObjectURL(blob);
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const maxDim = 1200;
-          let w = img.naturalWidth || 800;
-          let h = img.naturalHeight || 800;
-          if (w > maxDim || h > maxDim) {
-            const ratio = Math.min(maxDim / w, maxDim / h);
-            w = Math.round(w * ratio);
-            h = Math.round(h * ratio);
-          }
-          const canvas = document.createElement("canvas");
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext("2d");
-          ctx.fillStyle = "#FFFFFF";
-          ctx.fillRect(0, 0, w, h);
-          ctx.drawImage(img, 0, 0, w, h);
-          canvas.toBlob((jpegBlob) => {
-            URL.revokeObjectURL(objUrl);
-            if (jpegBlob) {
-              resolve(new File([jpegBlob], fileName, { type: "image/jpeg" }));
-            } else {
-              resolve(new File([blob], fileName, { type: blob.type || "image/jpeg" }));
-            }
-          }, "image/jpeg", 0.92);
-        } catch (err) {
-          URL.revokeObjectURL(objUrl);
-          reject(err);
-        }
-      };
-      img.onerror = () => {
-        URL.revokeObjectURL(objUrl);
-        resolve(new File([blob], fileName, { type: blob.type || "image/jpeg" }));
-      };
-      img.src = objUrl;
-    });
-
-    if (imgSrc && imgSrc.startsWith("data:image/")) {
-      const res = await fetch(imgSrc);
-      const blob = await res.blob();
-      return await blobToJpegFile(blob);
-    }
-
-    const baseApi = (api.defaults.baseURL || "/api").replace(/\/$/, "");
-    const backendImageUrl = `${baseApi}/share/product/${product.id}/image?img=${selectedImgIndex || 0}`;
-    try {
-      const res = await fetch(backendImageUrl);
-      if (res.ok) {
-        const blob = await res.blob();
-        return new File([blob], fileName, { type: "image/jpeg" });
-      }
-    } catch (e) {}
-
-    if (imgSrc) {
-      const res = await fetch(imgSrc);
-      const blob = await res.blob();
-      return await blobToJpegFile(blob);
-    }
-    return null;
-  };
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!product?.id || !activeShareImageUrl) return;
-    createJpegFileFromSrc(activeShareImageUrl)
-      .then((file) => {
-        if (!cancelled) setPreparedShareFile(file);
-      })
-      .catch(() => {
-        if (!cancelled) setPreparedShareFile(null);
-      });
-    return () => { cancelled = true; };
-  }, [product?.id, selectedImgIndex, activeShareImageUrl]);
 
   function handleDirectWhatsAppShare() {
     const { caption } = buildShareDetails();
