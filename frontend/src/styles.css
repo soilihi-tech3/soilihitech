@@ -3286,7 +3286,20 @@ html[data-theme="dark"] .bs-detail-share-icon-inline:hover {
   justify-content: space-between;
   gap: 12px;
   margin-top: 22px;
-  flex-wrap: wrap;
+}
+
+.bs-step-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
 }
 
 @media (max-width: 720px) {
@@ -3324,8 +3337,9 @@ html[data-theme="dark"] .bs-detail-share-icon-inline:hover {
   }
 
   .bs-checkout-nav {
-    flex-direction: column-reverse;
-    align-items: stretch;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
   }
 }
 

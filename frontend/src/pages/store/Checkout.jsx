@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { Truck, Store, Banknote, Smartphone, ArrowLeft, Minus, Plus, Trash2, CheckCircle, MapPin, Phone, ShoppingBag, ArrowRight, Lock, AlertCircle, MessageCircle, Upload, Check, Tag } from "lucide-react";
+import { Truck, Store, Banknote, Smartphone, ArrowLeft, Minus, Plus, Trash2, CheckCircle, MapPin, Phone, ShoppingBag, ArrowRight, Lock, AlertCircle, MessageCircle, Upload, Check, Tag, ChevronDown, ChevronUp } from "lucide-react";
 import api, { SLUG } from "../../api";
 import { useCart } from "../../context/CartContext.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
@@ -46,6 +46,11 @@ export default function Checkout() {
   // État d'étape horizontale (1: Articles -> 2: Livraison -> 3: Paiement -> 4: Validation)
   const [currentStep, setCurrentStep] = useState(1);
   const [maxReachedStep, setMaxReachedStep] = useState(1);
+  const [expandedSections, setExpandedSections] = useState({ 1: true, 2: true, 3: true, 4: true });
+
+  function toggleSectionDetails(stepNum) {
+    setExpandedSections((prev) => ({ ...prev, [stepNum]: !prev[stepNum] }));
+  }
 
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [paymentModalData, setPaymentModalData] = useState(null);
@@ -493,450 +498,463 @@ export default function Checkout() {
           {/* ── ÉTAPE 1 : LES ARTICLES ── */}
           {currentStep === 1 && (
             <div>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10, marginBottom: 16 }}>
+              <button
+                type="button"
+                className="bs-step-section-head"
+                onClick={() => toggleSectionDetails(1)}
+                style={{ marginBottom: expandedSections[1] ? 16 : 0 }}
+                aria-expanded={expandedSections[1]}
+              >
                 <div>
-                  <h2 style={{ margin: 0, fontSize: 20, color: "var(--ink)" }}>1. Vos articles ({totalItems})</h2>
-                  <div style={{ fontSize: 13, color: "var(--muted)", marginTop: 2 }}>
-                    Vérifiez ou ajustez les quantités avant de choisir la livraison.
+                  <h2 style={{ margin: 0, fontSize: 19, color: "var(--ink)" }}>
+                    Vos articles ({totalItems})
+                  </h2>
+                  <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--forest-dark)", marginTop: 3 }}>
+                    Sous-total : {fcfa(subtotal, activeCurrency)}
                   </div>
                 </div>
-                <div style={{ fontSize: 15, fontWeight: 800, color: "var(--forest-dark)" }}>
-                  Sous-total : {fcfa(subtotal, activeCurrency)}
+                <span style={{
+                  width: 34, height: 34, borderRadius: "50%",
+                  border: "1px solid var(--line)", background: "var(--paper)",
+                  display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+                  color: "var(--forest-dark)"
+                }}>
+                  {expandedSections[1] ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+                </span>
+              </button>
+
+              {expandedSections[1] && (
+                <div style={{ border: "1px solid var(--line)", borderRadius: 16, overflow: "hidden" }}>
+                  {cart.map((l, idx) => {
+                    const itemKey = l.cartKey || (l.product ? `${l.product.id}_${l.selectedModele || ''}_${l.selectedCouleur || ''}` : String(l.id));
+                    const { prix, pricing } = resolveLinePricing(l);
+
+                    return (
+                      <div key={itemKey} style={{ display: "flex", alignItems: "center", gap: 16, padding: "16px 18px", borderBottom: idx < cart.length - 1 ? "1px solid var(--line)" : "none", flexWrap: "wrap" }}>
+                        <img src={l.selectedImageUrl || l.product?.imageUrl || "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=80&q=80"} alt={l.product?.nom} style={{ width: 68, height: 68, borderRadius: 12, objectFit: "cover", border: "1px solid var(--line)", flexShrink: 0, background: "#fff" }} />
+                        <div style={{ flex: "1 1 180px", minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, fontSize: 15, color: "var(--ink)", marginBottom: 2 }}>{l.product?.nom}</div>
+
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4, marginBottom: 4 }}>
+                            {l.selectedModele && (
+                              <span style={{ fontSize: 11.5, fontWeight: 700, background: "#EFF6FF", color: "#1D4ED8", padding: "2px 8px", borderRadius: 6, border: "1px solid #BFDBFE" }}>
+                                {l.selectedModele}
+                              </span>
+                            )}
+                            {l.selectedCouleur && (
+                              <span style={{ fontSize: 11.5, fontWeight: 600, background: "#F3F4F6", color: "#374151", padding: "2px 8px", borderRadius: 6, border: "1px solid #E5E7EB", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                                {l.selectedCouleurHex && <span style={{ width: 8, height: 8, borderRadius: "50%", background: l.selectedCouleurHex, border: "1px solid rgba(0,0,0,0.2)" }} />}
+                                {l.selectedCouleur}
+                              </span>
+                            )}
+                            {pricing.isWholesaleActive && (
+                              <span style={{ fontSize: 11, fontWeight: 800, background: "#F5F3FF", color: "#6D28D9", padding: "2px 8px", borderRadius: 6, border: "1px solid #DDD6FE", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                                <Tag size={11} /> Tarif Gros activé (≥ {pricing.wholesaleMinQty})
+                              </span>
+                            )}
+                          </div>
+
+                          <div style={{ fontSize: 13, color: "var(--muted)" }}>
+                            {fcfa(prix, activeCurrency)} {l.product?.unite ? `/ ${l.product.unite}` : ""}
+                            {pricing.isWholesaleActive && pricing.retailEffective > prix && (
+                              <span style={{ marginLeft: 8, textDecoration: "line-through", fontSize: 12 }}>
+                                {fcfa(pricing.retailEffective, activeCurrency)}
+                              </span>
+                            )}
+                          </div>
+
+                          {pricing.hasWholesale && !pricing.isWholesaleActive && (
+                            <div style={{ fontSize: 11.5, color: "#6D28D9", fontWeight: 600, marginTop: 3 }}>
+                              Prix gros à {fcfa(pricing.wholesaleEffective, activeCurrency)} dès {pricing.wholesaleMinQty} {l.product?.unite || "pcs"}
+                            </div>
+                          )}
+                        </div>
+
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, width: "100%", maxWidth: 230, marginLeft: "auto" }}>
+                          <div style={{ fontWeight: 800, fontSize: 16, color: pricing.isWholesaleActive ? "#6D28D9" : "var(--forest-dark)" }}>
+                            {fcfa(prix * l.quantite, activeCurrency)}
+                          </div>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                            <div style={{ display: "flex", alignItems: "center", border: "1.5px solid var(--line)", borderRadius: 24, overflow: "hidden", background: "var(--paper)" }}>
+                              <button type="button" onClick={() => updateQuantite(itemKey, -1, idx)} style={{ width: 32, height: 32, border: "none", background: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ink)" }}><Minus size={13} /></button>
+                              <span style={{ width: 30, textAlign: "center", fontWeight: 700, fontSize: 14 }}>{l.quantite}</span>
+                              <button type="button" onClick={() => updateQuantite(itemKey, 1, idx)} style={{ width: 32, height: 32, border: "none", background: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ink)" }}><Plus size={13} /></button>
+                            </div>
+                            <button type="button" onClick={() => removeFromCart(itemKey, idx)} style={{ width: 32, height: 32, borderRadius: "50%", border: "none", background: "#FEF0EF", color: "#B4483A", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }} title="Retirer"><Trash2 size={13} /></button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              </div>
-
-              <div style={{ border: "1px solid var(--line)", borderRadius: 16, overflow: "hidden" }}>
-                {cart.map((l, idx) => {
-                  const itemKey = l.cartKey || (l.product ? `${l.product.id}_${l.selectedModele || ''}_${l.selectedCouleur || ''}` : String(l.id));
-                  const { prix, pricing } = resolveLinePricing(l);
-
-                  return (
-                    <div key={itemKey} style={{ display: "flex", alignItems: "center", gap: 16, padding: "16px 18px", borderBottom: idx < cart.length - 1 ? "1px solid var(--line)" : "none", flexWrap: "wrap" }}>
-                      <img src={l.selectedImageUrl || l.product?.imageUrl || "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=80&q=80"} alt={l.product?.nom} style={{ width: 68, height: 68, borderRadius: 12, objectFit: "cover", border: "1px solid var(--line)", flexShrink: 0, background: "#fff" }} />
-                      <div style={{ flex: "1 1 180px", minWidth: 0 }}>
-                        <div style={{ fontWeight: 700, fontSize: 15, color: "var(--ink)", marginBottom: 2 }}>{l.product?.nom}</div>
-
-                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4, marginBottom: 4 }}>
-                          {l.selectedModele && (
-                            <span style={{ fontSize: 11.5, fontWeight: 700, background: "#EFF6FF", color: "#1D4ED8", padding: "2px 8px", borderRadius: 6, border: "1px solid #BFDBFE" }}>
-                              {l.selectedModele}
-                            </span>
-                          )}
-                          {l.selectedCouleur && (
-                            <span style={{ fontSize: 11.5, fontWeight: 600, background: "#F3F4F6", color: "#374151", padding: "2px 8px", borderRadius: 6, border: "1px solid #E5E7EB", display: "inline-flex", alignItems: "center", gap: 4 }}>
-                              {l.selectedCouleurHex && <span style={{ width: 8, height: 8, borderRadius: "50%", background: l.selectedCouleurHex, border: "1px solid rgba(0,0,0,0.2)" }} />}
-                              {l.selectedCouleur}
-                            </span>
-                          )}
-                          {pricing.isWholesaleActive && (
-                            <span style={{ fontSize: 11, fontWeight: 800, background: "#F5F3FF", color: "#6D28D9", padding: "2px 8px", borderRadius: 6, border: "1px solid #DDD6FE", display: "inline-flex", alignItems: "center", gap: 4 }}>
-                              <Tag size={11} /> Tarif Gros activé (≥ {pricing.wholesaleMinQty})
-                            </span>
-                          )}
-                        </div>
-
-                        <div style={{ fontSize: 13, color: "var(--muted)" }}>
-                          {fcfa(prix, activeCurrency)} {l.product?.unite ? `/ ${l.product.unite}` : ""}
-                          {pricing.isWholesaleActive && pricing.retailEffective > prix && (
-                            <span style={{ marginLeft: 8, textDecoration: "line-through", fontSize: 12 }}>
-                              {fcfa(pricing.retailEffective, activeCurrency)}
-                            </span>
-                          )}
-                        </div>
-
-                        {pricing.hasWholesale && !pricing.isWholesaleActive && (
-                          <div style={{ fontSize: 11.5, color: "#6D28D9", fontWeight: 600, marginTop: 3 }}>
-                            Prix gros à {fcfa(pricing.wholesaleEffective, activeCurrency)} dès {pricing.wholesaleMinQty} {l.product?.unite || "pcs"}
-                          </div>
-                        )}
-                      </div>
-
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, width: "100%", maxWidth: 230, marginLeft: "auto" }}>
-                        <div style={{ fontWeight: 800, fontSize: 16, color: pricing.isWholesaleActive ? "#6D28D9" : "var(--forest-dark)" }}>
-                          {fcfa(prix * l.quantite, activeCurrency)}
-                        </div>
-                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                          <div style={{ display: "flex", alignItems: "center", border: "1.5px solid var(--line)", borderRadius: 24, overflow: "hidden", background: "var(--paper)" }}>
-                            <button type="button" onClick={() => updateQuantite(itemKey, -1, idx)} style={{ width: 32, height: 32, border: "none", background: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ink)" }}><Minus size={13} /></button>
-                            <span style={{ width: 30, textAlign: "center", fontWeight: 700, fontSize: 14 }}>{l.quantite}</span>
-                            <button type="button" onClick={() => updateQuantite(itemKey, 1, idx)} style={{ width: 32, height: 32, border: "none", background: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ink)" }}><Plus size={13} /></button>
-                          </div>
-                          <button type="button" onClick={() => removeFromCart(itemKey, idx)} style={{ width: 32, height: 32, borderRadius: "50%", border: "none", background: "#FEF0EF", color: "#B4483A", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }} title="Retirer"><Trash2 size={13} /></button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+              )}
             </div>
           )}
 
           {/* ── ÉTAPE 2 : MODE DE LIVRAISON ── */}
           {currentStep === 2 && (
             <div>
-              <h2 style={{ margin: "0 0 4px", fontSize: 20, color: "var(--ink)" }}>2. Mode de livraison &amp; Coordonnées</h2>
-              <p style={{ color: "var(--muted)", fontSize: 13.5, margin: "0 0 18px" }}>
-                Choisissez entre la livraison à domicile ou le retrait gratuit en boutique.
-              </p>
+              <button
+                type="button"
+                className="bs-step-section-head"
+                onClick={() => toggleSectionDetails(2)}
+                style={{ marginBottom: expandedSections[2] ? 16 : 0 }}
+                aria-expanded={expandedSections[2]}
+              >
+                <div>
+                  <h2 style={{ margin: 0, fontSize: 19, color: "var(--ink)" }}>Mode de livraison</h2>
+                  <div style={{ fontSize: 13, color: "var(--forest-dark)", fontWeight: 600, marginTop: 3 }}>
+                    {form.modeLivraison === "retrait" ? "Retrait en boutique (Gratuit)" : "Livraison à domicile"}
+                  </div>
+                </div>
+                <span style={{
+                  width: 34, height: 34, borderRadius: "50%",
+                  border: "1px solid var(--line)", background: "var(--paper)",
+                  display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+                  color: "var(--forest-dark)"
+                }}>
+                  {expandedSections[2] ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+                </span>
+              </button>
 
-              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                {[
-                  { id: "domicile", label: "Livraison à domicile", sub: "Livré directement chez vous", price: isNaN(Number(tarifLivraisonConfig)) ? tarifLivraisonConfig : `+${fcfa(Number(tarifLivraisonConfig), activeCurrency)}`, Icon: Truck, color: "#2D8653" },
-                  { id: "retrait", label: "Retrait en boutique", sub: "Récupérez votre commande en magasin", price: "Gratuit", Icon: Store, color: "#6C47FF" },
-                ].map((opt) => (
-                  <div key={opt.id} onClick={() => { setErreur(""); setForm(f => ({ ...f, modeLivraison: opt.id })); }} style={{
-                    display: "flex", alignItems: "center", gap: 16, padding: "16px 18px", borderRadius: 14,
-                    border: `2px solid ${form.modeLivraison === opt.id ? "var(--forest)" : "var(--line)"}`,
-                    background: form.modeLivraison === opt.id ? "var(--forest-light)" : "var(--card)",
-                    cursor: "pointer", transition: "all 0.2s"
-                  }}>
-                    <div style={{ width: 46, height: 46, borderRadius: 12, background: form.modeLivraison === opt.id ? "var(--forest)" : "var(--paper)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "all 0.2s" }}>
-                      <opt.Icon size={22} color={form.modeLivraison === opt.id ? "#fff" : opt.color} />
-                    </div>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontWeight: 700, fontSize: 15, color: form.modeLivraison === opt.id ? "var(--forest-dark)" : "var(--ink)" }}>{opt.label}</div>
-                      <div style={{ fontSize: 13, color: "var(--muted)", marginTop: 2 }}>{opt.sub}</div>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                      <span style={{ fontWeight: 700, fontSize: 15, color: opt.id === "retrait" ? "#2D8653" : "var(--ink)" }}>{opt.price}</span>
-                      <div style={{
-                        width: 22, height: 22, borderRadius: "50%",
-                        border: `2.5px solid ${form.modeLivraison === opt.id ? "var(--forest)" : "var(--line)"}`,
-                        background: form.modeLivraison === opt.id ? "var(--forest)" : "var(--card)",
-                        display: "flex", alignItems: "center", justifyContent: "center"
-                      }}>
-                        {form.modeLivraison === opt.id && <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#fff" }} />}
+              {expandedSections[2] && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  {[
+                    { id: "domicile", label: "Livraison à domicile", sub: "Livré directement chez vous", price: isNaN(Number(tarifLivraisonConfig)) ? tarifLivraisonConfig : `+${fcfa(Number(tarifLivraisonConfig), activeCurrency)}`, Icon: Truck, color: "#2D8653" },
+                    { id: "retrait", label: "Retrait en boutique", sub: "Récupérez votre commande en magasin", price: "Gratuit", Icon: Store, color: "#6C47FF" },
+                  ].map((opt) => (
+                    <div key={opt.id} onClick={() => { setErreur(""); setForm(f => ({ ...f, modeLivraison: opt.id })); }} style={{
+                      display: "flex", alignItems: "center", gap: 16, padding: "16px 18px", borderRadius: 14,
+                      border: `2px solid ${form.modeLivraison === opt.id ? "var(--forest)" : "var(--line)"}`,
+                      background: form.modeLivraison === opt.id ? "var(--forest-light)" : "var(--card)",
+                      cursor: "pointer", transition: "all 0.2s"
+                    }}>
+                      <div style={{ width: 46, height: 46, borderRadius: 12, background: form.modeLivraison === opt.id ? "var(--forest)" : "var(--paper)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "all 0.2s" }}>
+                        <opt.Icon size={22} color={form.modeLivraison === opt.id ? "#fff" : opt.color} />
+                      </div>
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontWeight: 700, fontSize: 15, color: form.modeLivraison === opt.id ? "var(--forest-dark)" : "var(--ink)" }}>{opt.label}</div>
+                        <div style={{ fontSize: 13, color: "var(--muted)", marginTop: 2 }}>{opt.sub}</div>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                        <span style={{ fontWeight: 700, fontSize: 15, color: opt.id === "retrait" ? "#2D8653" : "var(--ink)" }}>{opt.price}</span>
+                        <div style={{
+                          width: 22, height: 22, borderRadius: "50%",
+                          border: `2.5px solid ${form.modeLivraison === opt.id ? "var(--forest)" : "var(--line)"}`,
+                          background: form.modeLivraison === opt.id ? "var(--forest)" : "var(--card)",
+                          display: "flex", alignItems: "center", justifyContent: "center"
+                        }}>
+                          {form.modeLivraison === opt.id && <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#fff" }} />}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
 
-                {form.modeLivraison === "domicile" && (
+                  {form.modeLivraison === "domicile" && (
+                    <div style={{ marginTop: 4 }}>
+                      <label style={{ display: "block", fontSize: 12.5, fontWeight: 700, color: "var(--ink)", marginBottom: 6 }}>
+                        Adresse de livraison complète *
+                      </label>
+                      <div style={{ position: "relative" }}>
+                        <MapPin size={16} style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", color: "var(--sage)", pointerEvents: "none" }} />
+                        <input
+                          className="bs-input"
+                          style={{ paddingLeft: 42, borderRadius: 12, fontSize: 14 }}
+                          placeholder="Adresse complète (quartier, ville, rue...)"
+                          value={form.adresseLivraison}
+                          onChange={(e) => setForm(f => ({ ...f, adresseLivraison: e.target.value }))}
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   <div style={{ marginTop: 4 }}>
                     <label style={{ display: "block", fontSize: 12.5, fontWeight: 700, color: "var(--ink)", marginBottom: 6 }}>
-                      Adresse de livraison complète *
+                      Numéro de téléphone *
                     </label>
                     <div style={{ position: "relative" }}>
-                      <MapPin size={16} style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", color: "var(--sage)", pointerEvents: "none" }} />
+                      <Phone size={16} style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", color: "var(--sage)", pointerEvents: "none" }} />
                       <input
+                        type="tel"
+                        inputMode="tel"
+                        required
                         className="bs-input"
                         style={{ paddingLeft: 42, borderRadius: 12, fontSize: 14 }}
-                        placeholder="Adresse complète (quartier, ville, rue...)"
-                        value={form.adresseLivraison}
-                        onChange={(e) => setForm(f => ({ ...f, adresseLivraison: e.target.value }))}
+                        placeholder="Ex: +269 332 00 00 ou 77 123 45 67"
+                        value={form.telephoneClient || ""}
+                        onChange={(e) => setForm(f => ({ ...f, telephoneClient: e.target.value.replace(/[^0-9+\s-]/g, "") }))}
                       />
                     </div>
                   </div>
-                )}
 
-                <div style={{ marginTop: 4 }}>
-                  <label style={{ display: "block", fontSize: 12.5, fontWeight: 700, color: "var(--ink)", marginBottom: 6 }}>
-                    Numéro de téléphone *
-                  </label>
-                  <div style={{ position: "relative" }}>
-                    <Phone size={16} style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", color: "var(--sage)", pointerEvents: "none" }} />
-                    <input
-                      type="tel"
-                      inputMode="tel"
-                      required
-                      className="bs-input"
-                      style={{ paddingLeft: 42, borderRadius: 12, fontSize: 14 }}
-                      placeholder="Ex: +269 332 00 00 ou 77 123 45 67"
-                      value={form.telephoneClient || ""}
-                      onChange={(e) => setForm(f => ({ ...f, telephoneClient: e.target.value.replace(/[^0-9+\s-]/g, "") }))}
-                    />
-                  </div>
-                </div>
-
-                {form.modeLivraison === "retrait" && (
-                  <div style={{
-                    marginTop: 6,
-                    padding: "16px 18px",
-                    borderRadius: 14,
-                    background: "var(--paper)",
-                    border: "1.5px solid var(--forest)",
-                    color: "var(--ink)"
-                  }}>
-                    <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6, color: "var(--forest-dark)", display: "inline-flex", alignItems: "center", gap: 8 }}>
-                      <MapPin size={18} color="var(--forest)" />
-                      <span>Point de retrait ({activeCurrency}) :</span>
-                    </div>
-                    <div style={{ fontSize: 14, lineHeight: "1.5", color: "var(--forest)", whiteSpace: "pre-wrap", fontWeight: 700 }}>
-                      {pickupAddressForCurrency}
-                    </div>
-                    {boutique?.horairesOuverture && (
-                      <div style={{ fontSize: 13, marginTop: 8, color: "var(--sage)", fontWeight: 600 }}>
-                        Horaires : {boutique.horairesOuverture}
+                  {form.modeLivraison === "retrait" && (
+                    <div style={{
+                      marginTop: 6,
+                      padding: "16px 18px",
+                      borderRadius: 14,
+                      background: "var(--paper)",
+                      border: "1.5px solid var(--forest)",
+                      color: "var(--ink)"
+                    }}>
+                      <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6, color: "var(--forest-dark)", display: "inline-flex", alignItems: "center", gap: 8 }}>
+                        <MapPin size={18} color="var(--forest)" />
+                        <span>Point de retrait ({activeCurrency}) :</span>
                       </div>
-                    )}
-                  </div>
-                )}
-              </div>
+                      <div style={{ fontSize: 14, lineHeight: "1.5", color: "var(--forest)", whiteSpace: "pre-wrap", fontWeight: 700 }}>
+                        {pickupAddressForCurrency}
+                      </div>
+                      {boutique?.horairesOuverture && (
+                        <div style={{ fontSize: 13, marginTop: 8, color: "var(--sage)", fontWeight: 600 }}>
+                          Horaires : {boutique.horairesOuverture}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
           {/* ── ÉTAPE 3 : MODE DE PAIEMENT ── */}
           {currentStep === 3 && (
             <div>
-              <h2 style={{ margin: "0 0 4px", fontSize: 20, color: "var(--ink)" }}>3. Moyen de paiement</h2>
-              <p style={{ color: "var(--muted)", fontSize: 13.5, margin: "0 0 18px" }}>
-                Sélectionnez comment vous souhaitez régler votre commande.
-              </p>
+              <button
+                type="button"
+                className="bs-step-section-head"
+                onClick={() => toggleSectionDetails(3)}
+                style={{ marginBottom: expandedSections[3] ? 16 : 0 }}
+                aria-expanded={expandedSections[3]}
+              >
+                <div>
+                  <h2 style={{ margin: 0, fontSize: 19, color: "var(--ink)" }}>Mode de paiement</h2>
+                  <div style={{ fontSize: 13, color: "var(--forest-dark)", fontWeight: 600, marginTop: 3 }}>
+                    {selectedPaymentObj?.label || form.moyenPaiement}
+                  </div>
+                </div>
+                <span style={{
+                  width: 34, height: 34, borderRadius: "50%",
+                  border: "1px solid var(--line)", background: "var(--paper)",
+                  display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+                  color: "var(--forest-dark)"
+                }}>
+                  {expandedSections[3] ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+                </span>
+              </button>
 
-              <div className="bs-payment-grid">
-                {PAYMENT_OPTIONS.map((m) => {
-                  const isSelected = form.moyenPaiement === m.id && m.available;
-                  return (
-                    <div
-                      key={m.id}
-                      onClick={() => handleSelectPayment(m)}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 12,
-                        padding: "16px 18px",
-                        borderRadius: 14,
-                        border: `2px solid ${isSelected ? "var(--forest)" : "var(--line)"}`,
-                        background: isSelected ? "var(--forest-light)" : m.available ? "var(--card)" : "var(--paper)",
-                        cursor: m.available ? "pointer" : "not-allowed",
-                        opacity: m.available ? 1 : 0.55,
-                        transition: "all 0.2s",
-                        position: "relative"
-                      }}
-                    >
-                      <div style={{
-                        height: 48,
-                        padding: "0 10px",
-                        borderRadius: 10,
-                        background: "#FFFFFF",
-                        border: "1px solid var(--line)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        flexShrink: 0
-                      }}>
-                        {m.renderLogo ? m.renderLogo() : <m.Icon size={20} color={m.available ? "var(--forest)" : "var(--muted)"} />}
-                      </div>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                          <span style={{ fontWeight: 700, fontSize: 14, color: isSelected ? "var(--forest-dark)" : m.available ? "var(--ink)" : "var(--muted)" }}>
-                            {m.label}
-                          </span>
-                          {!m.available && (
-                            <span style={{ fontSize: 10, fontWeight: 700, background: "#F1F5F9", color: "#64748B", padding: "2px 8px", borderRadius: 8, border: "1px solid #CBD5E1" }}>
-                              Bientôt disponible
+              {expandedSections[3] && (
+                <div className="bs-payment-grid">
+                  {PAYMENT_OPTIONS.map((m) => {
+                    const isSelected = form.moyenPaiement === m.id && m.available;
+                    return (
+                      <div
+                        key={m.id}
+                        onClick={() => handleSelectPayment(m)}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 12,
+                          padding: "16px 18px",
+                          borderRadius: 14,
+                          border: `2px solid ${isSelected ? "var(--forest)" : "var(--line)"}`,
+                          background: isSelected ? "var(--forest-light)" : m.available ? "var(--card)" : "var(--paper)",
+                          cursor: m.available ? "pointer" : "not-allowed",
+                          opacity: m.available ? 1 : 0.55,
+                          transition: "all 0.2s",
+                          position: "relative"
+                        }}
+                      >
+                        <div style={{
+                          height: 48,
+                          padding: "0 10px",
+                          borderRadius: 10,
+                          background: "#FFFFFF",
+                          border: "1px solid var(--line)",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          flexShrink: 0
+                        }}>
+                          {m.renderLogo ? m.renderLogo() : <m.Icon size={20} color={m.available ? "var(--forest)" : "var(--muted)"} />}
+                        </div>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            <span style={{ fontWeight: 700, fontSize: 14, color: isSelected ? "var(--forest-dark)" : m.available ? "var(--ink)" : "var(--muted)" }}>
+                              {m.label}
                             </span>
-                          )}
+                            {!m.available && (
+                              <span style={{ fontSize: 10, fontWeight: 700, background: "#F1F5F9", color: "#64748B", padding: "2px 8px", borderRadius: 8, border: "1px solid #CBD5E1" }}>
+                                Bientôt disponible
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: 12, color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {m.available ? m.sub : "Ce mode de paiement est temporairement désactivé."}
+                          </div>
                         </div>
-                        <div style={{ fontSize: 12, color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {m.available ? m.sub : "Ce mode de paiement est temporairement désactivé."}
+                        <div style={{
+                          marginLeft: "auto",
+                          width: 20,
+                          height: 20,
+                          borderRadius: "50%",
+                          border: `2px solid ${isSelected ? "var(--forest)" : "var(--line)"}`,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          flexShrink: 0
+                        }}>
+                          {isSelected && <div style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--forest)" }} />}
                         </div>
                       </div>
-                      <div style={{
-                        marginLeft: "auto",
-                        width: 20,
-                        height: 20,
-                        borderRadius: "50%",
-                        border: `2px solid ${isSelected ? "var(--forest)" : "var(--line)"}`,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        flexShrink: 0
-                      }}>
-                        {isSelected && <div style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--forest)" }} />}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
           {/* ── ÉTAPE 4 : VALIDATION & RÉCAPITULATIF COMPLET ── */}
           {currentStep === 4 && (
             <div>
-              <h2 style={{ margin: "0 0 4px", fontSize: 20, color: "var(--ink)" }}>4. Récapitulatif &amp; Validation</h2>
-              <p style={{ color: "var(--muted)", fontSize: 13.5, margin: "0 0 20px" }}>
-                Vérifiez vos informations avant de confirmer la commande. Vous pouvez revenir sur une étape précédente à tout moment sans perdre vos données.
-              </p>
-
-              {/* Résumé Livraison & Paiement choisis */}
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 12, marginBottom: 20 }}>
-                <div style={{ padding: "14px 16px", borderRadius: 14, background: "var(--paper)", border: "1px solid var(--line)" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                    <span style={{ fontSize: 11.5, fontWeight: 800, color: "var(--muted)", textTransform: "uppercase" }}>Livraison &amp; Téléphone</span>
-                    <button type="button" onClick={() => setCurrentStep(2)} style={{ background: "none", border: "none", color: "var(--forest)", fontSize: 12, fontWeight: 700, cursor: "pointer", padding: 0 }}>
-                      Modifier
-                    </button>
-                  </div>
-                  <div style={{ fontWeight: 700, fontSize: 14, color: "var(--ink)", marginBottom: 4 }}>
-                    {form.modeLivraison === "retrait" ? "Retrait gratuit en boutique" : "Livraison à domicile"}
-                  </div>
-                  <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 2 }}>
-                    {form.modeLivraison === "retrait" ? pickupAddressForCurrency : form.adresseLivraison}
-                  </div>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: "var(--ink)" }}>
-                    Tél : {form.telephoneClient}
-                  </div>
-                </div>
-
-                <div style={{ padding: "14px 16px", borderRadius: 14, background: "var(--paper)", border: "1px solid var(--line)" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                    <span style={{ fontSize: 11.5, fontWeight: 800, color: "var(--muted)", textTransform: "uppercase" }}>Moyen de paiement</span>
-                    <button type="button" onClick={() => setCurrentStep(3)} style={{ background: "none", border: "none", color: "var(--forest)", fontSize: 12, fontWeight: 700, cursor: "pointer", padding: 0 }}>
-                      Modifier
-                    </button>
-                  </div>
-                  <div style={{ fontWeight: 700, fontSize: 14, color: "var(--ink)", marginBottom: 4 }}>
-                    {selectedPaymentObj?.label || form.moyenPaiement}
-                  </div>
-                  <div style={{ fontSize: 13, color: "var(--muted)" }}>
-                    {selectedPaymentObj?.sub || ""}
-                  </div>
-                </div>
-              </div>
-
-              {/* Articles du récapitulatif */}
-              <div style={{ border: "1px solid var(--line)", borderRadius: 14, padding: "14px 16px", marginBottom: 18 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-                  <span style={{ fontSize: 12, fontWeight: 800, color: "var(--muted)", textTransform: "uppercase" }}>
-                    Articles commandés ({totalItems})
-                  </span>
-                  <button type="button" onClick={() => setCurrentStep(1)} style={{ background: "none", border: "none", color: "var(--forest)", fontSize: 12, fontWeight: 700, cursor: "pointer", padding: 0 }}>
-                    Modifier le panier
-                  </button>
-                </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                  {cart.map(l => {
-                    const itemKey = l.cartKey || (l.product ? `${l.product.id}_${l.selectedModele || ''}_${l.selectedCouleur || ''}` : String(l.id));
-                    const { prix, pricing } = resolveLinePricing(l);
-
-                    return (
-                      <div key={itemKey} style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                        <div style={{ position: "relative", flexShrink: 0 }}>
-                          <img src={l.selectedImageUrl || l.product?.imageUrl || "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=60&q=80"} alt="" style={{ width: 52, height: 52, borderRadius: 10, objectFit: "cover", border: "1px solid var(--line)", background: "#fff" }} />
-                          <span style={{ position: "absolute", top: -6, right: -6, width: 20, height: 20, background: "var(--forest)", color: "#fff", borderRadius: "50%", fontSize: 11, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>{l.quantite}</span>
-                        </div>
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontWeight: 600, fontSize: 13.5, color: "var(--ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.product?.nom}</div>
-                          <div style={{ display: "flex", gap: 4, flexWrap: "wrap", margin: "2px 0" }}>
-                            {l.selectedModele && (
-                              <span style={{ fontSize: 10.5, fontWeight: 700, color: "#1D4ED8", background: "#EFF6FF", padding: "1px 5px", borderRadius: 4 }}>
-                                {l.selectedModele}
-                              </span>
-                            )}
-                            {l.selectedCouleur && (
-                              <span style={{ fontSize: 10.5, fontWeight: 600, color: "#374151", background: "#F3F4F6", padding: "1px 5px", borderRadius: 4 }}>
-                                {l.selectedCouleur}
-                              </span>
-                            )}
-                            {pricing.isWholesaleActive && (
-                              <span style={{ fontSize: 10.5, fontWeight: 800, color: "#6D28D9", background: "#F5F3FF", padding: "1px 5px", borderRadius: 4 }}>
-                                Gros (≥ {pricing.wholesaleMinQty})
-                              </span>
-                            )}
-                          </div>
-                          <div style={{ fontSize: 12, color: "var(--muted)" }}>
-                            {l.quantite} × {fcfa(prix, activeCurrency)} {l.product?.unite ? `/ ${l.product.unite}` : ""}
-                          </div>
-                        </div>
-                        <div style={{ fontWeight: 700, fontSize: 14, color: "var(--ink)", flexShrink: 0 }}>
-                          {fcfa(prix * l.quantite, activeCurrency)}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Totaux financiers */}
-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8, fontSize: 14 }}>
-                <span style={{ color: "var(--muted)" }}>Sous-total</span>
-                <span style={{ fontWeight: 600 }}>{fcfa(subtotal, activeCurrency)}</span>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 16, fontSize: 14 }}>
-                <span style={{ color: "var(--muted)" }}>Livraison</span>
-                <span style={{ fontWeight: 600, color: (fraisLivraison === 0 || fraisLivraison === "0") ? "#2D8653" : "var(--ink)" }}>
-                  {fraisLivraison === 0 || fraisLivraison === "0" ? "Gratuite" : (isNaN(Number(fraisLivraison)) ? fraisLivraison : fcfa(Number(fraisLivraison), activeCurrency))}
+              <button
+                type="button"
+                className="bs-step-section-head"
+                onClick={() => toggleSectionDetails(4)}
+                style={{ marginBottom: expandedSections[4] ? 18 : 0 }}
+                aria-expanded={expandedSections[4]}
+              >
+                <h2 style={{ margin: 0, fontSize: 20, color: "var(--ink)" }}>Récapitulatif &amp; Validation</h2>
+                <span style={{
+                  width: 34, height: 34, borderRadius: "50%",
+                  border: "1px solid var(--line)", background: "var(--paper)",
+                  display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+                  color: "var(--forest-dark)"
+                }}>
+                  {expandedSections[4] ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
                 </span>
-              </div>
-
-              {isOnlineMobile && fraisPaiement > 0 && (
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, fontSize: 13, background: "#EFF6FF", padding: "10px 14px", borderRadius: 10, border: "1px dashed #93C5FD" }}>
-                  <span style={{ color: "#1E40AF", display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
-                    <img src={form.moyenPaiement === "wave" ? WAVE_LOGO : ORANGE_MONEY_LOGO} alt="" style={{ height: 20, width: 20, objectFit: "contain", borderRadius: "50%", background: "#fff" }} />
-                    Frais de transaction ({form.moyenPaiement === "wave" ? "Wave" : "Orange Money"})
-                  </span>
-                  <span style={{ fontWeight: 800, color: "#1E40AF" }}>
-                    +{fcfa(fraisPaiement, activeCurrency)}
-                  </span>
-                </div>
-              )}
-
-              <div style={{ background: "var(--forest-dark)", borderRadius: 14, padding: "18px 20px", marginBottom: 20 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span style={{ color: "#DDE8DF", fontSize: 14, fontWeight: 600 }}>Total à payer</span>
-                  <span style={{ color: "#fff", fontSize: 24, fontWeight: 900 }}>{fcfa(total, activeCurrency)}</span>
-                </div>
-              </div>
-
-              <button onClick={valider} disabled={loading} style={{
-                width: "100%", padding: "16px 20px", background: loading ? "var(--sage)" : "var(--forest)",
-                color: "#fff", border: "none", borderRadius: 14, fontWeight: 700, fontSize: 16,
-                cursor: loading ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 10, transition: "all 0.2s"
-              }}>
-                {loading ? (
-                  <><span style={{ width: 18, height: 18, border: "2px solid rgba(255,255,255,0.4)", borderTopColor: "#fff", borderRadius: "50%", display: "inline-block", animation: "spin 0.7s linear infinite" }} /> Validation...</>
-                ) : (
-                  <><CheckCircle size={20} /> Valider la commande <ArrowRight size={18} /></>
-                )}
               </button>
 
-              {isWhatsAppEnabled && (
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={async () => {
-                    if (!validateStep(2)) return;
-                    setLoading(true);
-                    await processWhatsAppOrder({
-                      boutique,
-                      user,
-                      cart,
-                      subtotal,
-                      fraisLivraison,
-                      total,
-                      form,
-                      clearCart,
-                      showToast,
-                      navigate
-                    });
-                    setLoading(false);
-                  }}
-                  style={{
-                    width: "100%", marginTop: 12, padding: "15px 20px", fontSize: 15, fontWeight: 800,
-                    background: "#25D366", color: "#ffffff", border: "none",
-                    borderRadius: 14, cursor: loading ? "not-allowed" : "pointer",
-                    display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-                    boxShadow: isWhatsAppFocus
-                      ? "0 0 0 4px #25D366, 0 6px 20px rgba(37, 211, 102, 0.5)"
-                      : "0 4px 14px rgba(37, 211, 102, 0.35)",
-                    transform: isWhatsAppFocus ? "scale(1.02)" : "none",
-                    transition: "all 0.2s ease"
-                  }}
-                >
-                  <MessageCircle size={20} fill="#ffffff" color="#25D366" />
-                  Envoyer la commande via WhatsApp
-                </button>
-              )}
+              {expandedSections[4] && (
+                <div>
+                  {/* Résumé épuré : Mode de livraison, Mode de paiement et Nombre total d'articles */}
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12, marginBottom: 18 }}>
+                    <div style={{ padding: "14px 16px", borderRadius: 14, background: "var(--paper)", border: "1px solid var(--line)" }}>
+                      <div style={{ fontSize: 11.5, fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", marginBottom: 4 }}>
+                        Mode de livraison
+                      </div>
+                      <div style={{ fontWeight: 700, fontSize: 14.5, color: "var(--ink)" }}>
+                        {form.modeLivraison === "retrait" ? "Retrait en boutique" : "Livraison à domicile"}
+                      </div>
+                    </div>
 
-              <div style={{ textAlign: "center", marginTop: 12, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 12, color: "var(--muted)" }}>
-                <Lock size={12} /> Paiement 100% sécurisé · Conditions générales de vente
-              </div>
+                    <div style={{ padding: "14px 16px", borderRadius: 14, background: "var(--paper)", border: "1px solid var(--line)" }}>
+                      <div style={{ fontSize: 11.5, fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", marginBottom: 4 }}>
+                        Mode de paiement
+                      </div>
+                      <div style={{ fontWeight: 700, fontSize: 14.5, color: "var(--ink)" }}>
+                        {selectedPaymentObj?.label || form.moyenPaiement}
+                      </div>
+                    </div>
+
+                    <div style={{ padding: "14px 16px", borderRadius: 14, background: "var(--paper)", border: "1px solid var(--line)" }}>
+                      <div style={{ fontSize: 11.5, fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", marginBottom: 4 }}>
+                        Articles commandés
+                      </div>
+                      <div style={{ fontWeight: 800, fontSize: 15, color: "var(--forest-dark)" }}>
+                        {totalItems} article{totalItems > 1 ? "s" : ""}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Totaux financiers */}
+                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8, fontSize: 14 }}>
+                    <span style={{ color: "var(--muted)" }}>Sous-total</span>
+                    <span style={{ fontWeight: 600 }}>{fcfa(subtotal, activeCurrency)}</span>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 16, fontSize: 14 }}>
+                    <span style={{ color: "var(--muted)" }}>Livraison</span>
+                    <span style={{ fontWeight: 600, color: (fraisLivraison === 0 || fraisLivraison === "0") ? "#2D8653" : "var(--ink)" }}>
+                      {fraisLivraison === 0 || fraisLivraison === "0" ? "Gratuite" : (isNaN(Number(fraisLivraison)) ? fraisLivraison : fcfa(Number(fraisLivraison), activeCurrency))}
+                    </span>
+                  </div>
+
+                  {isOnlineMobile && fraisPaiement > 0 && (
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, fontSize: 13, background: "#EFF6FF", padding: "10px 14px", borderRadius: 10, border: "1px dashed #93C5FD" }}>
+                      <span style={{ color: "#1E40AF", display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
+                        <img src={form.moyenPaiement === "wave" ? WAVE_LOGO : ORANGE_MONEY_LOGO} alt="" style={{ height: 20, width: 20, objectFit: "contain", borderRadius: "50%", background: "#fff" }} />
+                        Frais de transaction ({form.moyenPaiement === "wave" ? "Wave" : "Orange Money"})
+                      </span>
+                      <span style={{ fontWeight: 800, color: "#1E40AF" }}>
+                        +{fcfa(fraisPaiement, activeCurrency)}
+                      </span>
+                    </div>
+                  )}
+
+                  <div style={{ background: "var(--forest-dark)", borderRadius: 14, padding: "18px 20px", marginBottom: 18 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span style={{ color: "#DDE8DF", fontSize: 14, fontWeight: 600 }}>Total à payer</span>
+                      <span style={{ color: "#fff", fontSize: 24, fontWeight: 900 }}>{fcfa(total, activeCurrency)}</span>
+                    </div>
+                  </div>
+
+                  <button onClick={valider} disabled={loading} style={{
+                    width: "100%", padding: "16px 20px", background: loading ? "var(--sage)" : "var(--forest)",
+                    color: "#fff", border: "none", borderRadius: 14, fontWeight: 700, fontSize: 16,
+                    cursor: loading ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 10, transition: "all 0.2s"
+                  }}>
+                    {loading ? (
+                      <><span style={{ width: 18, height: 18, border: "2px solid rgba(255,255,255,0.4)", borderTopColor: "#fff", borderRadius: "50%", display: "inline-block", animation: "spin 0.7s linear infinite" }} /> Validation...</>
+                    ) : (
+                      <><CheckCircle size={20} /> Valider la commande <ArrowRight size={18} /></>
+                    )}
+                  </button>
+
+                  {isWhatsAppEnabled && (
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={async () => {
+                        if (!validateStep(2)) return;
+                        setLoading(true);
+                        await processWhatsAppOrder({
+                          boutique,
+                          user,
+                          cart,
+                          subtotal,
+                          fraisLivraison,
+                          total,
+                          form,
+                          clearCart,
+                          showToast,
+                          navigate
+                        });
+                        setLoading(false);
+                      }}
+                      style={{
+                        width: "100%", marginTop: 12, padding: "15px 20px", fontSize: 15, fontWeight: 800,
+                        background: "#25D366", color: "#ffffff", border: "none",
+                        borderRadius: 14, cursor: loading ? "not-allowed" : "pointer",
+                        display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+                        boxShadow: isWhatsAppFocus
+                          ? "0 0 0 4px #25D366, 0 6px 20px rgba(37, 211, 102, 0.5)"
+                          : "0 4px 14px rgba(37, 211, 102, 0.35)",
+                        transform: isWhatsAppFocus ? "scale(1.02)" : "none",
+                        transition: "all 0.2s ease"
+                      }}
+                    >
+                      <MessageCircle size={20} fill="#ffffff" color="#25D366" />
+                      Envoyer la commande via WhatsApp
+                    </button>
+                  )}
+
+                  <div style={{ textAlign: "center", marginTop: 12, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 12, color: "var(--muted)" }}>
+                    <Lock size={12} /> Paiement 100% sécurisé · Conditions générales de vente
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
-          {/* BARRE DE NAVIGATION RETOUR / SUIVANT */}
+          {/* BARRE DE NAVIGATION RETOUR (GAUCHE) / SUIVANT (DROITE) CÔTE À CÔTE */}
           <div className="bs-checkout-nav">
             <button
               type="button"
@@ -957,7 +975,7 @@ export default function Checkout() {
               }}
             >
               <ArrowLeft size={16} />
-              <span>{currentStep === 1 ? "Retour au catalogue" : `Retour : ${STEPS[currentStep - 2]?.shortTitle}`}</span>
+              <span>Retour</span>
             </button>
 
             {currentStep < 4 && (
@@ -966,7 +984,7 @@ export default function Checkout() {
                 onClick={goToNextStep}
                 className="bs-btn-primary"
                 style={{
-                  padding: "13px 24px",
+                  padding: "12px 24px",
                   borderRadius: 12,
                   fontWeight: 800,
                   fontSize: 14.5,
@@ -974,10 +992,11 @@ export default function Checkout() {
                   display: "inline-flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  gap: 8
+                  gap: 8,
+                  marginLeft: "auto"
                 }}
               >
-                <span>Suivant : {activeStepObj.nextLabel}</span>
+                <span>Suivant</span>
                 <ArrowRight size={17} />
               </button>
             )}

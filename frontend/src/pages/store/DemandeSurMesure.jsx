@@ -653,7 +653,7 @@ export default function DemandeSurMesure() {
               }}
             >
               <Send size={18} />
-              {submitting ? "Enregistrement en cours..." : "Transmettre ma demande à Soilihitech"}
+              {submitting ? "Enregistrement en cours..." : `Transmettre ma demande à ${boutique?.nom || "Econome Store"}`}
             </button>
             <div style={{ textAlign: "center", marginTop: 10, fontSize: 12.5, color: "var(--muted)" }}>
               Vous recevrez une proposition chiffrée avec possibilité d'accepter ou refuser le devis.
