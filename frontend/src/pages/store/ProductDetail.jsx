@@ -1,11 +1,12 @@
 import React, { useEffect, useState, useRef, useMemo } from "react";
 import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
-import { ArrowLeft, Tag, Star, ShoppingBag, CheckCircle, Heart, Minus, Plus, Search, AlertTriangle, ChevronLeft, ChevronRight, Smartphone, Check, Clock, Trash2, X } from "lucide-react";
+import { ArrowLeft, Tag, Star, ShoppingBag, CheckCircle, Heart, Minus, Plus, Search, AlertTriangle, ChevronLeft, ChevronRight, Smartphone, Check, Clock, Trash2, X, Share2, MessageCircle, Copy, Download } from "lucide-react";
 import api, { SLUG } from "../../api";
 import Stars from "../../components/Stars.jsx";
 import ProductCard from "../../components/ProductCard.jsx";
 import { useCart } from "../../context/CartContext.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
+import { useBoutique } from "../../context/BoutiqueContext.jsx";
 import { subscribeRealtime } from "../../utils/realtime.js";
 import { Skel } from "../../components/Skeleton.jsx";
 import { readCache, writeCache } from "../../utils/swrCache.js";
@@ -18,6 +19,7 @@ export default function ProductDetail() {
   const location = useLocation();
   const { cart, addToCart, showToast } = useCart();
   const { user } = useAuth();
+  const { boutique } = useBoutique();
   
   // Currency state
   const [activeCurrency, setActiveCurrencyState] = useState(() => getActiveCurrency());
@@ -212,6 +214,18 @@ export default function ProductDetail() {
   // Hover zoom state
   const [zoomPos, setZoomPos] = useState({ x: 50, y: 50 });
   const [isZoomed, setIsZoomed] = useState(false);
+
+  // Share modal & prepared image file state
+  const [showShareModal, setShowShareModal] = useState(false);
+  const [preparedShareFile, setPreparedShareFile] = useState(null);
+  const [preparingShareFile, setPreparingShareFile] = useState(false);
+  const [copiedShare, setCopiedShare] = useState(false);
+
+  useEffect(() => {
+    setShowShareModal(false);
+    setPreparedShareFile(null);
+    setCopiedShare(false);
+  }, [id]);
 
   const getFavKey = () => (user && user.id ? `favorites_user_${user.id}` : "favorites_guest");
 
@@ -618,6 +632,239 @@ export default function ProductDetail() {
     ? window.matchMedia("(hover: hover) and (pointer: fine)").matches
     : false;
 
+  const activeShareImageUrl = images[selectedImgIndex] || images[0];
+
+  const getSharePageUrl = () => {
+    if (typeof window === "undefined") return "";
+    const variantParts = [];
+    if (selectedModele) {
+      variantParts.push(selectedModele.nomComplet || `${selectedModele.brandNom || ""} ${selectedModele.nom}`.trim());
+    }
+    if (selectedCouleur?.nom) variantParts.push(selectedCouleur.nom);
+    if (selectedSenteur?.nom) variantParts.push(selectedSenteur.nom);
+    const variantStr = variantParts.filter(Boolean).join(" - ");
+
+    const params = new URLSearchParams();
+    params.set("devise", activeCurrency);
+    params.set("img", String(selectedImgIndex || 0));
+    if (variantStr) params.set("variant", variantStr);
+
+    const origin = window.location.origin;
+    const isLocal = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
+    if (isLocal) {
+      return `${origin}/produit/${product.id}`;
+    }
+    return `${origin}/api/share/product/${product.id}?${params.toString()}`;
+  };
+
+  const buildShareDetails = () => {
+    const boutiqueName = boutique?.nom || "Econome Store";
+    const variantParts = [];
+    if (selectedModele) {
+      variantParts.push(selectedModele.nomComplet || `${selectedModele.brandNom || ""} ${selectedModele.nom}`.trim());
+    }
+    if (selectedCouleur?.nom) variantParts.push(selectedCouleur.nom);
+    if (selectedSenteur?.nom) variantParts.push(selectedSenteur.nom);
+
+    const brandName = product.marque?.nom || product.Marque?.nom;
+    const cleanDesc = String(product.description || "").replace(/\s+/g, " ").trim();
+    const shortDesc = cleanDesc
+      ? (cleanDesc.length > 350 ? `${cleanDesc.slice(0, 347)}...` : cleanDesc)
+      : `Disponible chez ${boutiqueName}. Qualité garantie et commande rapide.`;
+
+    const priceLine = promoBase && !isCustomVariantPrice
+      ? `💰 *Prix promo :* ${fcfa(currentPrice, activeCurrency)} _(au lieu de ${fcfa(regularBase, activeCurrency)})_`
+      : `💰 *Prix :* ${fcfa(currentPrice, activeCurrency)}`;
+
+    const brandLine = brandName ? `\n🏷️ *Marque :* ${brandName}` : "";
+    const variantLine = variantParts.length > 0 ? `\n📱 *Modèle / Couleur :* ${variantParts.join(" · ")}` : "";
+    const shareUrl = getSharePageUrl();
+
+    const caption = `✨ *${product.nom}*\n${priceLine}${brandLine}${variantLine}\n\n📝 ${shortDesc}\n\n🛍️ *Commander sur ${boutiqueName} :*\n${shareUrl}`;
+    const statusCaption = `✨ *${product.nom}*\n${priceLine}${brandLine}${variantLine}\n\n📝 ${shortDesc}\n\n🛍️ ${boutiqueName} — ${shareUrl}`;
+
+    return { boutiqueName, variantParts, shortDesc, shareUrl, caption, statusCaption };
+  };
+
+  const createJpegFileFromSrc = async (imgSrc) => {
+    const safeName = (product.nom || "produit")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/gi, "-")
+      .replace(/^-+|-+$/g, "") || "produit";
+    const fileName = `${safeName}.jpg`;
+
+    const blobToJpegFile = (blob) => new Promise((resolve, reject) => {
+      const objUrl = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 1200;
+          let w = img.naturalWidth || 800;
+          let h = img.naturalHeight || 800;
+          if (w > maxDim || h > maxDim) {
+            const ratio = Math.min(maxDim / w, maxDim / h);
+            w = Math.round(w * ratio);
+            h = Math.round(h * ratio);
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          canvas.toBlob((jpegBlob) => {
+            URL.revokeObjectURL(objUrl);
+            if (jpegBlob) {
+              resolve(new File([jpegBlob], fileName, { type: "image/jpeg" }));
+            } else {
+              resolve(new File([blob], fileName, { type: blob.type || "image/jpeg" }));
+            }
+          }, "image/jpeg", 0.92);
+        } catch (err) {
+          URL.revokeObjectURL(objUrl);
+          reject(err);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objUrl);
+        resolve(new File([blob], fileName, { type: blob.type || "image/jpeg" }));
+      };
+      img.src = objUrl;
+    });
+
+    if (imgSrc && imgSrc.startsWith("data:image/")) {
+      const res = await fetch(imgSrc);
+      const blob = await res.blob();
+      return await blobToJpegFile(blob);
+    }
+
+    const baseApi = (api.defaults.baseURL || "/api").replace(/\/$/, "");
+    const backendImageUrl = `${baseApi}/share/product/${product.id}/image?img=${selectedImgIndex || 0}`;
+    try {
+      const res = await fetch(backendImageUrl);
+      if (res.ok) {
+        const blob = await res.blob();
+        return new File([blob], fileName, { type: "image/jpeg" });
+      }
+    } catch (e) {}
+
+    if (imgSrc) {
+      const res = await fetch(imgSrc);
+      const blob = await res.blob();
+      return await blobToJpegFile(blob);
+    }
+    return null;
+  };
+
+  async function openShareModal() {
+    setShowShareModal(true);
+    setPreparedShareFile(null);
+    setPreparingShareFile(true);
+    try {
+      const file = await createJpegFileFromSrc(activeShareImageUrl);
+      setPreparedShareFile(file);
+    } catch (e) {
+      setPreparedShareFile(null);
+    } finally {
+      setPreparingShareFile(false);
+    }
+  }
+
+  function handleDirectWhatsAppFriend() {
+    const { caption } = buildShareDetails();
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(caption)}`;
+    window.open(waUrl, "_blank", "noopener,noreferrer");
+  }
+
+  async function handleCopyShareText() {
+    const { caption } = buildShareDetails();
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(caption);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = caption;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      setCopiedShare(true);
+      showToast("Nom, description et lien copiés !", "success");
+      setTimeout(() => setCopiedShare(false), 2500);
+    } catch (e) {
+      showToast("Impossible de copier automatiquement.", "warning");
+    }
+  }
+
+  function triggerDownloadPhoto(fileOrNull) {
+    const safeName = (product.nom || "produit")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/gi, "-")
+      .replace(/^-+|-+$/g, "") || "produit";
+    if (fileOrNull) {
+      const url = URL.createObjectURL(fileOrNull);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${safeName}.jpg`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      return;
+    }
+    const baseApi = (api.defaults.baseURL || "/api").replace(/\/$/, "");
+    const a = document.createElement("a");
+    a.href = activeShareImageUrl?.startsWith("data:") ? activeShareImageUrl : `${baseApi}/share/product/${product.id}/image?img=${selectedImgIndex || 0}`;
+    a.download = `${safeName}.jpg`;
+    a.target = "_blank";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  async function handleShareWithPhotoStatus() {
+    const { statusCaption } = buildShareDetails();
+    const fileToShare = preparedShareFile;
+
+    if (fileToShare && typeof navigator !== "undefined" && navigator.share) {
+      try {
+        if (!navigator.canShare || navigator.canShare({ files: [fileToShare] })) {
+          await navigator.share({
+            files: [fileToShare],
+            title: product.nom,
+            text: statusCaption
+          });
+          showToast("Partage prêt ! Choisissez WhatsApp (Mon statut ou un ami).", "success");
+          return;
+        }
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+      }
+    }
+
+    if (typeof navigator !== "undefined" && navigator.share) {
+      try {
+        await navigator.share({
+          title: product.nom,
+          text: statusCaption,
+          url: getSharePageUrl()
+        });
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+      }
+    }
+
+    // Repli universel (ordinateur / navigateur sans partage de fichier) : télécharger la photo + copier la description
+    triggerDownloadPhoto(fileToShare);
+    await handleCopyShareText();
+    showToast("Photo téléchargée et description copiée ! Publiez la photo sur votre Statut WhatsApp et collez le texte.", "success");
+  }
+
   const handleBack = () => {
     // 1. Respecter exactement l'historique réel de navigation (ex: Produit C -> Produit B -> Produit A -> Catégorie initiale)
     if (window.history?.state && typeof window.history.state.idx === "number" && window.history.state.idx > 0) {
@@ -680,6 +927,15 @@ export default function ProductDetail() {
                 display: "block"
               }} 
             />
+            <button
+              type="button"
+              className="bs-detail-share-icon"
+              onClick={(e) => { e.stopPropagation(); openShareModal(); }}
+              title="Partager ce produit sur WhatsApp / Statut"
+              aria-label="Partager ce produit"
+            >
+              <Share2 size={18} />
+            </button>
             {canHoverZoom && (
               <div className="bs-zoom-badge">
                 <Search size={13} /> Survolez pour zoomer
@@ -938,12 +1194,45 @@ export default function ProductDetail() {
             </span>
           </div>
 
-          <h1 style={{ fontSize: 30, margin: "0 0 12px", color: "var(--forest-dark)", display: "flex", alignItems: "center", gap: 12, lineHeight: 1.25 }}>
+          <h1 style={{ fontSize: 30, margin: "0 0 10px", color: "var(--forest-dark)", display: "flex", alignItems: "center", gap: 12, lineHeight: 1.25 }}>
             {product.nom}
-            <button onClick={toggleFavorite} style={{ background: "none", border: "none", cursor: "pointer", display: "flex", alignItems: "center", padding: 0 }}>
+            <button onClick={toggleFavorite} title={isFavorite ? "Retirer des favoris" : "Ajouter aux favoris"} style={{ background: "none", border: "none", cursor: "pointer", display: "flex", alignItems: "center", padding: 0 }}>
               <Heart size={26} color={isFavorite ? "#B4483A" : "var(--muted)"} fill={isFavorite ? "#B4483A" : "none"} />
             </button>
           </h1>
+
+          {/* BARRE DE PARTAGE PROPRE JUSTE EN BAS DU LIKE */}
+          <div className="bs-share-bar">
+            <button
+              type="button"
+              onClick={openShareModal}
+              className="bs-share-btn-primary"
+              title="Partager la photo, le nom et la description sur Statut WhatsApp ou à vos amis"
+            >
+              <Share2 size={15} />
+              <span>Partager (Statut &amp; Amis)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDirectWhatsAppFriend}
+              className="bs-share-btn-secondary"
+              title="Envoyer directement à un ami sur WhatsApp"
+            >
+              <MessageCircle size={14} color="#16A34A" />
+              <span>WhatsApp</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopyShareText}
+              className="bs-share-btn-secondary"
+              title="Copier la fiche produit (nom, description, lien)"
+            >
+              {copiedShare ? <Check size={14} color="#16A34A" /> : <Copy size={14} />}
+              <span>{copiedShare ? "Copié" : "Copier"}</span>
+            </button>
+          </div>
 
           <div className="bs-rating" style={{ marginBottom: 16 }}>
             <Stars note={noteMoyenne} size={18} /> 
@@ -1581,6 +1870,237 @@ export default function ProductDetail() {
                     <ProductCard product={p} />
                   </div>
                 ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE PARTAGE PROFESSIONNEL (STATUT WHATSAPP & AMIS) */}
+      {showShareModal && (
+        <div
+          onClick={() => setShowShareModal(false)}
+          style={{
+            position: "fixed", inset: 0, zIndex: 10000,
+            background: "rgba(15, 23, 42, 0.68)", backdropFilter: "blur(6px)",
+            display: "flex", alignItems: "center", justifyContent: "center",
+            padding: 16
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: "var(--card, #FFFFFF)",
+              color: "var(--ink, #0F172A)",
+              border: "1px solid var(--line, #E2E8F0)",
+              borderRadius: 22,
+              width: "100%",
+              maxWidth: 460,
+              overflow: "hidden",
+              boxShadow: "0 24px 60px rgba(0, 0, 0, 0.35)"
+            }}
+          >
+            {/* En-tête modal */}
+            <div style={{
+              padding: "16px 20px",
+              borderBottom: "1px solid var(--line, #E2E8F0)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10
+            }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <div style={{
+                  width: 36, height: 36, borderRadius: 10,
+                  background: "rgba(37, 211, 102, 0.14)", color: "#16A34A",
+                  display: "flex", alignItems: "center", justifyContent: "center"
+                }}>
+                  <Share2 size={18} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 800, color: "var(--ink)" }}>
+                    Partager ce produit
+                  </h3>
+                  <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                    Statut WhatsApp, amis ou réseaux sociaux
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowShareModal(false)}
+                aria-label="Fermer"
+                style={{
+                  width: 34, height: 34, borderRadius: "50%",
+                  border: "1px solid var(--line)", background: "var(--paper)",
+                  color: "var(--ink)", cursor: "pointer",
+                  display: "flex", alignItems: "center", justifyContent: "center"
+                }}
+              >
+                <X size={17} />
+              </button>
+            </div>
+
+            {/* Aperçu carte produit partagée */}
+            <div style={{ padding: 20 }}>
+              <div style={{
+                display: "flex",
+                gap: 14,
+                padding: 12,
+                borderRadius: 16,
+                background: "var(--paper, #F8FAFC)",
+                border: "1px solid var(--line, #E2E8F0)",
+                marginBottom: 16,
+                alignItems: "flex-start"
+              }}>
+                <img
+                  src={activeShareImageUrl}
+                  alt={product.nom}
+                  style={{
+                    width: 86,
+                    height: 86,
+                    borderRadius: 12,
+                    objectFit: "contain",
+                    background: "#FFFFFF",
+                    border: "1px solid var(--line)",
+                    flexShrink: 0
+                  }}
+                />
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: "var(--sage)", textTransform: "uppercase", marginBottom: 2 }}>
+                    {boutique?.nom || "Econome Store"}
+                  </div>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: "var(--ink)", lineHeight: 1.3, marginBottom: 4 }}>
+                    {product.nom}
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 15, fontWeight: 900, color: "#16A34A" }}>
+                      {fcfa(currentPrice, activeCurrency)}
+                    </span>
+                    {promoBase && !isCustomVariantPrice && (
+                      <span style={{ fontSize: 12, color: "var(--muted)", textDecoration: "line-through" }}>
+                        {fcfa(regularBase, activeCurrency)}
+                      </span>
+                    )}
+                  </div>
+                  <p style={{
+                    margin: 0,
+                    fontSize: 12.5,
+                    color: "var(--muted)",
+                    lineHeight: 1.45,
+                    display: "-webkit-box",
+                    WebkitLineClamp: 3,
+                    WebkitBoxOrient: "vertical",
+                    overflow: "hidden"
+                  }}>
+                    {buildShareDetails().shortDesc}
+                  </p>
+                </div>
+              </div>
+
+              {/* Actions de partage */}
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                <button
+                  type="button"
+                  disabled={preparingShareFile}
+                  onClick={handleShareWithPhotoStatus}
+                  style={{
+                    width: "100%",
+                    height: 46,
+                    borderRadius: 14,
+                    border: "none",
+                    background: "linear-gradient(135deg, #25D366 0%, #16A34A 100%)",
+                    color: "#FFFFFF",
+                    fontSize: 14.5,
+                    fontWeight: 800,
+                    cursor: preparingShareFile ? "wait" : "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 8,
+                    boxShadow: "0 6px 18px rgba(22, 163, 74, 0.28)",
+                    opacity: preparingShareFile ? 0.8 : 1
+                  }}
+                >
+                  <Share2 size={18} />
+                  <span>
+                    {preparingShareFile
+                      ? "Préparation de la photo..."
+                      : "Publier sur Statut WhatsApp (Photo + Description)"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDirectWhatsAppFriend}
+                  style={{
+                    width: "100%",
+                    height: 44,
+                    borderRadius: 14,
+                    border: "1.5px solid rgba(22, 163, 74, 0.45)",
+                    background: "var(--paper, #F8FAFC)",
+                    color: "#16A34A",
+                    fontSize: 14,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 8
+                  }}
+                >
+                  <MessageCircle size={18} />
+                  <span>Envoyer à un ami sur WhatsApp (Lien + Aperçu)</span>
+                </button>
+
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 2 }}>
+                  <button
+                    type="button"
+                    onClick={handleCopyShareText}
+                    style={{
+                      height: 40,
+                      borderRadius: 12,
+                      border: "1px solid var(--line)",
+                      background: "var(--paper)",
+                      color: "var(--ink)",
+                      fontSize: 13,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 6
+                    }}
+                  >
+                    {copiedShare ? <Check size={15} color="#16A34A" /> : <Copy size={15} />}
+                    <span>{copiedShare ? "Texte copié !" : "Copier le texte"}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerDownloadPhoto(preparedShareFile);
+                      showToast("Photo du produit téléchargée !", "success");
+                    }}
+                    style={{
+                      height: 40,
+                      borderRadius: 12,
+                      border: "1px solid var(--line)",
+                      background: "var(--paper)",
+                      color: "var(--ink)",
+                      fontSize: 13,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 6
+                    }}
+                  >
+                    <Download size={15} />
+                    <span>Enregistrer photo</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
