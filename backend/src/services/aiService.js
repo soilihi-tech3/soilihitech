@@ -2,15 +2,15 @@ const sharp = require("sharp");
 const fs = require("fs");
 const path = require("path");
 
-// Clés API
-const GROQ_API_KEY = process.env.GROQ_API_KEY || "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";
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "AQ.Ab8RN6LBUL64UdeO9MbYm2Ymz_zXrSARVAfdNauyrza9UUgNTA";
-const COHERE_API_KEY = process.env.COHERE_API_KEY || "cohere_YmSaRKT2vHne7045fNRyHXOMQDzzvQwxAGGm8MIj2ka1t1";
+// Clés API (lues dynamiquement depuis l'environnement)
+const getGroqKey = () => process.env.GROQ_API_KEY || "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";
+const getGeminiKey = () => process.env.GEMINI_API_KEY || "AQ.Ab8RN6LBUL64UdeO9MbYm2Ymz_zXrSARVAfdNauyrza9UUgNTA";
+const getCohereKey = () => process.env.COHERE_API_KEY || "cohere_YmSaRKT2vHne7045fNRyHXOMQDzzvQwxAGGm8MIj2ka1t1";
 
 /**
  * Timeout fetch helper
  */
-async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 10000) {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -28,7 +28,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
  */
 function cleanAndParseJson(rawText) {
   if (!rawText) return null;
-  let text = rawText.trim();
+  let text = String(rawText).trim();
   if (text.startsWith("```")) {
     text = text.replace(/^```(json)?\n?/, "").replace(/\n?```$/, "").trim();
   }
@@ -41,82 +41,92 @@ function cleanAndParseJson(rawText) {
 }
 
 /**
- * Extraction des données binaires d'image (base64 / uploads / url) pour Gemini Vision
+ * Extraction et normalisation des données binaires d'image (base64 / uploads / url)
+ * Redimensionne proprement en JPEG <= 1024px pour garantir une analyse Vision rapide et fiable.
  */
 async function parseImageData(photoUrl) {
-  if (!photoUrl) return null;
+  if (!photoUrl || typeof photoUrl !== "string") return null;
+  let rawBuffer = null;
+
   try {
     if (photoUrl.startsWith("data:image/")) {
-      const match = photoUrl.match(/^data:([^;]+);base64,(.+)$/);
-      if (match) {
-        return { mimeType: match[1], base64: match[2] };
+      const commaIdx = photoUrl.indexOf(",");
+      if (commaIdx !== -1) {
+        rawBuffer = Buffer.from(photoUrl.slice(commaIdx + 1), "base64");
       }
-    }
-    if (photoUrl.includes("/uploads/")) {
+    } else if (photoUrl.includes("/uploads/")) {
       const filename = photoUrl.split("/uploads/").pop().split("?")[0];
-      const localPath = path.join(__dirname, "../../uploads", filename);
+      const localPath = path.join(__dirname, "../../uploads", path.basename(filename));
       if (fs.existsSync(localPath)) {
-        const buffer = fs.readFileSync(localPath);
-        const ext = path.extname(filename).toLowerCase();
-        const mimeType = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
-        return { mimeType, base64: buffer.toString("base64") };
+        rawBuffer = fs.readFileSync(localPath);
       }
-    }
-    if (photoUrl.startsWith("http://") || photoUrl.startsWith("https://")) {
-      const res = await fetchWithTimeout(photoUrl, {}, 5000);
+    } else if (photoUrl.startsWith("http://") || photoUrl.startsWith("https://")) {
+      const res = await fetchWithTimeout(photoUrl, {}, 6000);
       if (res.ok) {
         const arrayBuf = await res.arrayBuffer();
-        const buffer = Buffer.from(arrayBuf);
-        const mimeType = res.headers.get("content-type") || "image/jpeg";
-        return { mimeType, base64: buffer.toString("base64") };
+        rawBuffer = Buffer.from(arrayBuf);
       }
     }
+
+    if (!rawBuffer || rawBuffer.length === 0) return null;
+
+    // Normaliser en JPEG <= 1024px pour compatibilité optimale avec tous les modèles Vision
+    const normalizedBuf = await sharp(rawBuffer)
+      .rotate()
+      .resize(1024, 1024, { fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 85 })
+      .toBuffer();
+
+    return {
+      mimeType: "image/jpeg",
+      base64: normalizedBuf.toString("base64"),
+      rawBuffer
+    };
   } catch (err) {
     console.warn("[AI Service] Impossible d'extraire les données de l'image:", err.message);
+    return null;
   }
-  return null;
 }
 
 /**
- * Prompt système standardisé pour Soilihitech
- * EXIGENCE UTILISATEUR : NOM D'ARTICLE BREF ET PRÉCIS (PAS DE LONGUE PHRASE EN TITRE)
+ * Prompt système généraliste & fidèle au produit réel (toutes catégories : parfums, sacs, cosmétiques, électronique, accessoires...)
  */
-function buildSystemPrompt() {
-  return `Tu es l'assistant IA expert e-commerce pour la boutique high-tech "Soilihitech", spécialisée dans les accessoires pour smartphones et appareils électroniques (chargeurs rapides, coques, glaces 9D, câbles, écouteurs, batteries, etc.).
+function buildSystemPrompt(hasImage = false) {
+  const visionRule = hasImage
+    ? `\nRÈGLE VISION OBLIGATOIRE :
+- Une PHOTO RÉELLE DU PRODUIT est jointe. Analyse attentivement ce que montre la photo (type exact de produit, marque écrite sur l'objet ou la boîte, contenance, couleur, matière, style).
+- Ta description DOIT correspondre fidèlement et exactement au produit visible sur la photo (par exemple si c'est un parfum, parle des notes/flacon/contenance ; si c'est un sac, parle du style/matière ; si c'est un chargeur/coque, parle de la compatibilité/caractéristiques).
+- N'INVENTE JAMAIS de caractéristiques techniques fausses ou hors-sujet (par ex. ne parle jamais de téléphone/câble si la photo montre un parfum, un sac ou un produit cosmétique).`
+    : "";
 
-RÈGLE D'OR ABSOLUE POUR LE NOM D'ARTICLE ("nom") :
-- LE NOM DOIT ÊTRE TRÈS BREF, COURT ET PRÉCIS : 3 À 5 MOTS MAXIMUM.
-- INTERDICTION FORMELLE DE METTRE UNE PHRASE, UN PARAGRAPHE OU DES SOUS-TITRES DANS LE NOM.
-- VA DIRECTEMENT AU BUT AVEC LE NOM COMMERCIAL EXACT DE L'ACCESSOIRE.
-- Exemples parfaits de noms courts attendus :
-  * "Chargeur Rapide 20W Type-C"
-  * "Coque Silicone iPhone 15"
-  * "Écouteurs Sans Fil TWS"
-  * "Glace de Protection 9D"
-  * "Câble Tressé USB-C 100W"
-  * "Batterie Externe 10000mAh"
-  * "Support Téléphone Voiture"
-- Si une photo est fournie ou si l'utilisateur ne donne que la photo, identifie directement l'accessoire sur la photo et donne un nom court de ce type.
+  return `Tu es un assistant IA expert e-commerce qui rédige des fiches produits professionnelles, précises et vendeuses en français pour une boutique en ligne multi-catégories (électronique & accessoires smartphones, parfums, cosmétiques, sacs, mode, etc.).
+${visionRule}
 
-RÈGLES POUR LE RESTE DE LA FICHE :
-- N'UTILISE STRICTEMENT AUCUN ÉMOJI DANS LE TEXTE (AUCUN SYMBOLE, AUCUN ÉMOJI).
-- La description doit être très courte : 1 seule phrase d'accroche sobre suivie de 3 ou 4 tirets simples (-).
+RÈGLE D'OR POUR LE NOM D'ARTICLE ("nom") :
+- LE NOM DOIT ÊTRE BREF, CLAIR ET PRÉCIS : 2 À 5 MOTS MAXIMUM.
+- INTERDICTION FORMELLE DE METTRE UNE PHRASE OU DES SOUS-TITRES DANS LE NOM.
+- Si un nom ou texte est lisible sur l'emballage ou le produit sur la photo, utilise-le fidèlement.
 
-Tu DOIS répondre STRICTEMENT avec un objet JSON valide :
+RÈGLES POUR LA DESCRIPTION :
+- N'UTILISE STRICTEMENT AUCUN ÉMOJI DANS LE TEXTE.
+- Rédige une phrase d'accroche claire et élégante, suivie de 3 ou 4 points clés en tirets simples (-).
+- Reste 100% cohérent avec le produit, sa catégorie et ce qu'on voit sur la photo.
+
+Tu DOIS répondre STRICTEMENT avec un objet JSON valide sans texte autour :
 {
-  "nom": "Nom ultra court et précis (3 à 5 mots max)",
-  "marque": "Nom de la marque ou Neutre",
-  "famille": "Une famille parmi: Chargeurs & Blocs, Câbles & Connectique, Pochettes & Coques, Glaces & Protections, Écouteurs & Audio, Powerbanks & Batteries, Supports & Auto",
-  "description": "Phrase d'accroche courte et claire.\\n\\n- Spécification clé 1\\n- Spécification clé 2\\n- Spécification clé 3",
-  "specifications": "- Spécification 1\\n- Spécification 2",
+  "nom": "Nom court et exact (2 à 5 mots max)",
+  "marque": "Nom de la marque visible ou Neutre",
+  "famille": "Catégorie / famille la plus adaptée (ex: Parfums, Cosmétiques, Sacs & Maroquinerie, Électronique, Coques & Protections, Chargeurs & Câbles, Audio, Accessoires)",
+  "description": "Phrase d'accroche professionnelle et cohérente.\\n\\n- Point clé réel 1\\n- Point clé réel 2\\n- Point clé réel 3",
+  "specifications": "- Caractéristique 1\\n- Caractéristique 2",
   "pointsForts": ["Point fort 1", "Point fort 2", "Point fort 3"],
-  "studioImagePrompt": "Short english prompt of this accessory isolated on seamless pure white studio background"
+  "studioImagePrompt": "Clean commercial studio photography prompt matching the exact product"
 }`;
 }
 
 function stripEmojis(str) {
   if (!str) return "";
-  return str
+  return String(str)
     .replace(/[\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{1F700}-\u{1F77F}\u{1F780}-\u{1F7FF}\u{1F800}-\u{1F8FF}\u{1F900}-\u{1F9FF}\u{1FA00}-\u{1FA6F}\u{1FA70}-\u{1FAFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{2300}-\u{23FF}\u{2B50}\u{2B55}\u{2934}\u{2935}\u{25AA}\u{25AB}\u{25FE}\u{25FD}\u{25FC}\u{25FB}\u{25B6}\u{25C0}\u{1F004}\u{1F0CF}\u{1F18E}\u{1F191}-\u{1F19A}\u{1F201}\u{1F202}\u{1F21A}\u{1F22F}\u{1F232}-\u{1F23A}\u{1F250}\u{1F251}\u{203C}\u{2049}\u{00A9}\u{00AE}\u{2122}\u{2139}\u{2194}-\u{2199}\u{21A9}\u{21AA}\u{231A}\u{231B}\u{23E9}-\u{23EC}\u{23F0}\u{23F3}\u{24C2}\u{25AA}\u{25AB}\u{25B6}\u{25C0}\u{25FB}-\u{25FE}\u{2600}-\u{2604}\u{260E}\u{2611}\u{2614}\u{2615}\u{2618}\u{261D}\u{2620}\u{2622}\u{2623}\u{2626}\u{262A}\u{262E}\u{262F}\u{2638}-\u{263A}\u{2640}\u{2642}\u{2648}-\u{2653}\u{2660}\u{2663}\u{2665}\u{2666}\u{2668}\u{267B}\u{267F}\u{2692}-\u{2697}\u{2699}\u{269B}\u{269C}\u{26A0}\u{26A1}\u{26AA}\u{26AB}\u{26B0}\u{26B1}\u{26BD}\u{26BE}\u{26C4}\u{26C5}\u{26C8}\u{26CE}\u{26CF}\u{26D1}\u{26D3}\u{26D4}\u{26E9}\u{26EA}\u{26F0}-\u{26F5}\u{26F7}-\u{26FA}\u{26FD}\u{2702}\u{2705}\u{2708}\u{2709}\u{270A}-\u{270D}\u{270F}\u{2712}\u{2714}\u{2716}\u{271D}\u{2721}\u{2728}\u{2733}\u{2734}\u{2744}\u{2747}\u{274C}\u{274E}\u{2753}-\u{2755}\u{2757}\u{2763}\u{2764}\u{2795}-\u{2797}\u{27A1}\u{27B0}\u{27BF}\u{2934}\u{2935}\u{2B05}-\u{2B07}\u{2B1B}\u{2B1C}\u{2B50}\u{2B55}\u{3030}\u{303D}\u{3297}\u{3299}]/gu, "")
     .replace(/[•●▪]/g, "-")
     .replace(/\n\s*\n\s*\n/g, "\n\n")
@@ -124,25 +134,23 @@ function stripEmojis(str) {
 }
 
 /**
- * Nettoyage et formatage final du résultat IA avec validation stricte du nom
+ * Nettoyage et formatage final du résultat IA avec validation du nom
  */
 function sanitizeAiResult(res) {
   if (!res) return res;
   let cleanName = stripEmojis(res.nom || "").trim();
-  
-  // Couper les sous-titres verbeux
+
   if (cleanName.includes(" - ")) cleanName = cleanName.split(" - ")[0].trim();
   if (cleanName.includes(" | ")) cleanName = cleanName.split(" | ")[0].trim();
   if (cleanName.includes(" : ")) cleanName = cleanName.split(" : ")[0].trim();
   if (cleanName.includes(" – ")) cleanName = cleanName.split(" – ")[0].trim();
 
-  // Limiter à maximum 5 à 6 mots pour garantir la brièveté demandée
   const words = cleanName.split(/\s+/);
-  if (words.length > 5) {
-    cleanName = words.slice(0, 5).join(" ");
+  if (words.length > 6) {
+    cleanName = words.slice(0, 6).join(" ");
   }
-  if (cleanName.length > 45) {
-    cleanName = cleanName.slice(0, 45).trim();
+  if (cleanName.length > 50) {
+    cleanName = cleanName.slice(0, 50).trim();
   }
 
   return {
@@ -154,16 +162,26 @@ function sanitizeAiResult(res) {
 }
 
 /**
- * 1. Génération via Groq
+ * 1. Génération via Groq (avec support Vision si image fournie)
  */
-async function callGroq(userPrompt) {
+async function callGroq(userPrompt, imageData = null) {
+  const GROQ_API_KEY = getGroqKey();
   if (!GROQ_API_KEY) throw new Error("Groq API key non configurée");
-  
-  const models = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"];
+
+  const models = imageData
+    ? ["meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct"]
+    : ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"];
   let lastErr = null;
 
   for (const model of models) {
     try {
+      const userContent = imageData
+        ? [
+            { type: "text", text: userPrompt },
+            { type: "image_url", image_url: { url: `data:${imageData.mimeType};base64,${imageData.base64}` } }
+          ]
+        : userPrompt;
+
       const res = await fetchWithTimeout("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: {
@@ -173,14 +191,14 @@ async function callGroq(userPrompt) {
         body: JSON.stringify({
           model,
           messages: [
-            { role: "system", content: buildSystemPrompt() },
-            { role: "user", content: userPrompt }
+            { role: "system", content: buildSystemPrompt(!!imageData) },
+            { role: "user", content: userContent }
           ],
-          temperature: 0.5,
-          max_tokens: 800,
+          temperature: 0.4,
+          max_tokens: 900,
           response_format: { type: "json_object" }
         })
-      }, 7000);
+      }, 9000);
 
       if (!res.ok) {
         const errBody = await res.text();
@@ -191,7 +209,7 @@ async function callGroq(userPrompt) {
       const content = data?.choices?.[0]?.message?.content;
       const parsed = cleanAndParseJson(content);
       if (parsed && parsed.nom) {
-        return sanitizeAiResult({ ...parsed, provider: "Groq (" + model + ")" });
+        return sanitizeAiResult({ ...parsed, provider: `Groq${imageData ? " Vision" : ""} (${model})` });
       }
     } catch (err) {
       lastErr = err;
@@ -205,20 +223,20 @@ async function callGroq(userPrompt) {
  * 2. Génération via Gemini (avec vision multimodale si image fournie)
  */
 async function callGemini(userPrompt, imageData = null) {
+  const GEMINI_API_KEY = getGeminiKey();
   if (!GEMINI_API_KEY) throw new Error("Gemini API key non configurée");
 
-  const models = ["gemini-2.5-flash", "gemini-1.5-flash", "gemini-flash-latest"];
+  const models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"];
   let lastErr = null;
 
   for (const model of models) {
     try {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`;
-      
+
       const parts = [
-        { text: buildSystemPrompt() + "\n\nDemande utilisateur:\n" + userPrompt }
+        { text: buildSystemPrompt(!!imageData) + "\n\nDemande utilisateur:\n" + userPrompt }
       ];
 
-      // Si image disponible, l'injecter directement pour l'analyse visuelle par l'IA
       if (imageData && imageData.base64 && imageData.mimeType) {
         parts.push({
           inlineData: {
@@ -234,11 +252,11 @@ async function callGemini(userPrompt, imageData = null) {
         body: JSON.stringify({
           contents: [{ parts }],
           generationConfig: {
-            temperature: 0.4,
-            maxOutputTokens: 800
+            temperature: 0.35,
+            maxOutputTokens: 900
           }
         })
-      }, 8000);
+      }, 9000);
 
       if (!res.ok) {
         const errBody = await res.text();
@@ -261,16 +279,26 @@ async function callGemini(userPrompt, imageData = null) {
 }
 
 /**
- * 3. Génération via Cohere
+ * 3. Génération via Cohere (avec modèles Vision quand une photo est fournie !)
  */
-async function callCohere(userPrompt) {
+async function callCohere(userPrompt, imageData = null) {
+  const COHERE_API_KEY = getCohereKey();
   if (!COHERE_API_KEY) throw new Error("Cohere API key non configurée");
 
-  const models = ["command-r-plus-08-2024", "command-r", "command-r-08-2024"];
+  const models = imageData
+    ? ["command-a-vision-07-2025", "command-a-plus-05-2026", "c4ai-aya-vision-32b"]
+    : ["command-a-03-2025", "command-r-plus-08-2024", "command-r-08-2024"];
   let lastErr = null;
 
   for (const model of models) {
     try {
+      const userContent = imageData
+        ? [
+            { type: "text", text: userPrompt },
+            { type: "image_url", image_url: { url: `data:${imageData.mimeType};base64,${imageData.base64}` } }
+          ]
+        : userPrompt;
+
       const res = await fetchWithTimeout("https://api.cohere.com/v2/chat", {
         method: "POST",
         headers: {
@@ -280,12 +308,13 @@ async function callCohere(userPrompt) {
         body: JSON.stringify({
           model,
           messages: [
-            { role: "system", content: buildSystemPrompt() },
-            { role: "user", content: userPrompt }
+            { role: "system", content: buildSystemPrompt(!!imageData) },
+            { role: "user", content: userContent }
           ],
-          temperature: 0.5
+          temperature: 0.35,
+          max_tokens: 900
         })
-      }, 8000);
+      }, 15000);
 
       if (!res.ok) {
         const errBody = await res.text();
@@ -296,7 +325,7 @@ async function callCohere(userPrompt) {
       const content = data?.message?.content?.[0]?.text;
       const parsed = cleanAndParseJson(content);
       if (parsed && parsed.nom) {
-        return sanitizeAiResult({ ...parsed, provider: "Cohere (" + model + ")" });
+        return sanitizeAiResult({ ...parsed, provider: `Cohere${imageData ? " Vision" : ""} (${model})` });
       }
     } catch (err) {
       lastErr = err;
@@ -307,123 +336,401 @@ async function callCohere(userPrompt) {
 }
 
 /**
- * Fallback de secours programmatique garanti
+ * Fallback de secours programmatique neutre et cohérent (multi-catégories)
  */
 function programmaticFallback(nom, marque, categorie) {
-  const brand = marque && marque !== "Neutre" ? marque : "Universel";
-  const cat = categorie || "Accessoire Smartphone";
-  let title = nom ? nom.trim() : `${cat} ${brand}`.trim();
+  const brand = marque && marque !== "Neutre" ? marque : "";
+  const cat = categorie || "Produit";
+  let title = nom ? nom.trim() : `${cat}${brand ? ` ${brand}` : ""}`.trim();
   const words = title.split(/\s+/);
   if (words.length > 5) title = words.slice(0, 5).join(" ");
 
   return {
-    nom: title,
-    marque: brand,
+    nom: title || "Nouveau Produit",
+    marque: brand || "Neutre",
     famille: cat,
-    description: `Accessoire fiable et performant adapté à vos smartphones ${brand}.\n\n- Finition de haute qualité et ajustement précis\n- Puce de protection certifiée contre les surtensions\n- 100% compatible avec votre appareil ${brand}\n- Robuste, durable et pratique au quotidien`,
-    specifications: `- Marque : ${brand}\n- Type : ${cat}\n- Qualité : Conforme aux normes CE`,
+    description: `${title || cat} de qualité soignée${brand ? `, signé ${brand}` : ""}.\n\n- Finition soignée et présentation élégante\n- Sélectionné et vérifié pour votre satisfaction\n- Disponible immédiatement en boutique et à la livraison`,
+    specifications: `- Catégorie : ${cat}${brand ? `\n- Marque : ${brand}` : ""}\n- État : Neuf`,
     pointsForts: [
-      "Compatibilité certifiée",
-      "Matériaux résistants et durables",
-      "Protection et sécurité intégrées"
+      "Qualité contrôlée",
+      "Finition soignée",
+      "Livraison rapide disponible"
     ],
-    studioImagePrompt: `Clean professional studio product photo of ${title}, white background, soft studio lighting, sharp focus`,
-    provider: "Soilihitech Engine (Fallback)"
+    studioImagePrompt: `Clean professional studio product photo of ${title}, soft cinematic studio background, crisp lighting`,
+    provider: "Fallback Local"
   };
 }
 
 /**
  * Orchestrateur Multi-IA avec Failover automatique :
- * 1. Si image fournie -> Gemini Vision prioritaire pour voir la photo directement
- * 2. Groq (Prioritaire en mode texte pour sa rapidité)
- * 3. Gemini Flash
- * 4. Cohere
- * 5. Fallback déterministe garanti
+ * - Quand une image est fournie : utilise UNIQUEMENT les moteurs Vision en priorité (Gemini Vision -> Cohere Vision -> Groq Vision)
  */
 async function generateProductDetails({ nom, marque, categorie, userInstructions, photoKeywords, photoUrl }) {
   const imageData = await parseImageData(photoUrl);
 
-  const userPrompt = `Détails de l'article pour Soilihitech :
-- Nom saisi / indication : ${nom || "Non précisé, analyse attentivement la photo"}
-- Marque ciblée : ${marque || "Détermine la marque sur la photo ou mets Neutre"}
-- Catégorie : ${categorie || "Détermine la catégorie sur la photo"}
+  const userPrompt = `Détails fournis pour la fiche produit :
+- Nom / indication actuelle : ${nom || "Non précisé (identifie le produit directement sur la photo)"}
+- Marque indiquée : ${marque || "Détermine la marque si visible sur la photo, sinon Neutre"}
+- Catégorie sélectionnée : ${categorie || "Détermine la catégorie la plus adaptée"}
 ${photoKeywords ? `- Mots-clés visuels : ${photoKeywords}` : ""}
-${userInstructions ? `- Consigne utilisateur : ${userInstructions}` : ""}
-- CONSIGNE IMPORTANTE : LE NOM DE L'ARTICLE DOIT ÊTRE TRÈS BREF ET COURT (3 À 5 MOTS MAX). AUCUNE PHRASE EN TITRE.`;
+${userInstructions ? `- Consignes du vendeur : ${userInstructions}` : ""}
+- CONSIGNE IMPORTANTE : LE NOM DOIT ÊTRE BREF ET PRÉCIS (2 À 5 MOTS MAX). LA DESCRIPTION DOIT ÊTRE 100% FIDÈLE À CE QU'ON VOIT SUR LA PHOTO.`;
 
   console.log("[AI Service] Début de la génération. Image fournie ?", !!imageData);
 
-  // 1. Si une image réelle est transmise, utiliser Gemini Vision en premier
   if (imageData) {
+    // 1. Gemini Vision
     try {
       const resGeminiVision = await callGemini(userPrompt, imageData);
       if (resGeminiVision) return resGeminiVision;
     } catch (errVision) {
-      console.warn("[AI Service] Gemini Vision a échoué, passage aux autres moteurs :", errVision.message);
+      console.warn("[AI Service] Gemini Vision indisponible :", errVision.message);
     }
-  }
 
-  // 2. Groq
-  try {
-    const resGroq = await callGroq(userPrompt);
-    return resGroq;
-  } catch (errGroq) {
-    console.warn("[AI Service] Groq indisponible :", errGroq.message);
-  }
+    // 2. Cohere Vision (moteur Vision haute précision)
+    try {
+      const resCohereVision = await callCohere(userPrompt, imageData);
+      if (resCohereVision) return resCohereVision;
+    } catch (errCohereVision) {
+      console.warn("[AI Service] Cohere Vision indisponible :", errCohereVision.message);
+    }
 
-  // 3. Gemini Texte
-  try {
-    const resGemini = await callGemini(userPrompt);
-    return resGemini;
-  } catch (errGemini) {
-    console.warn("[AI Service] Gemini indisponible :", errGemini.message);
-  }
+    // 3. Groq Vision
+    try {
+      const resGroqVision = await callGroq(userPrompt, imageData);
+      if (resGroqVision) return resGroqVision;
+    } catch (errGroqVision) {
+      console.warn("[AI Service] Groq Vision indisponible :", errGroqVision.message);
+    }
+  } else {
+    // Mode texte sans image
+    try {
+      return await callGroq(userPrompt);
+    } catch (errGroq) {
+      console.warn("[AI Service] Groq indisponible :", errGroq.message);
+    }
 
-  // 4. Cohere
-  try {
-    const resCohere = await callCohere(userPrompt);
-    return resCohere;
-  } catch (errCohere) {
-    console.warn("[AI Service] Cohere indisponible :", errCohere.message);
+    try {
+      return await callGemini(userPrompt);
+    } catch (errGemini) {
+      console.warn("[AI Service] Gemini indisponible :", errGemini.message);
+    }
+
+    try {
+      return await callCohere(userPrompt);
+    } catch (errCohere) {
+      console.warn("[AI Service] Cohere indisponible :", errCohere.message);
+    }
   }
 
   return programmaticFallback(nom, marque, categorie);
 }
 
 /**
- * Génération d'une vraie photo publicitaire studio haut de gamme sur fond blanc pur (modèle turbo rapide sans rate-limit)
+ * Essaie d'améliorer la photo réelle via Gemini Image-to-Image si une clé Gemini valide le permet
  */
-function generateStudioPhotoUrl({ nom, marque, categorie, studioImagePrompt, slot = "principale" }) {
-  let subject = "";
-  const n = (nom || "").toLowerCase();
+async function tryGeminiStudioEdit(imageData, { nom, marque, categorie }) {
+  const GEMINI_API_KEY = getGeminiKey();
+  if (!GEMINI_API_KEY || !imageData?.base64) return null;
 
-  if (n.includes("charg") || n.includes("bloc") || n.includes("adapt") || n.includes("20w") || n.includes("65w") || n.includes("prise")) {
-    const brandLabel = marque && marque !== "Neutre" ? marque : "Apple style";
-    subject = `${brandLabel} fast charging usb-c power adapter block with white cable, sleek clean tech gadget`;
-  } else if (n.includes("glac") || n.includes("verr") || n.includes("protect") || n.includes("film") || n.includes("espion") || n.includes("screen")) {
-    subject = `9D tempered glass screen protector for smartphone with clean luxury packaging, crystal clear`;
-  } else if (n.includes("coq") || n.includes("poch") || n.includes("silicon") || n.includes("hous") || n.includes("etui") || n.includes("case")) {
-    subject = `matte silicone protective shockproof slim phone case, modern design`;
-  } else if (n.includes("ecout") || n.includes("airpod") || n.includes("earbud") || n.includes("casq") || n.includes("audio")) {
-    subject = `wireless bluetooth earbuds with glossy charging case, sleek audio gear`;
-  } else if (n.includes("cabl") || n.includes("cord") || n.includes("type-c") || n.includes("lightning") || n.includes("fil")) {
-    subject = `durable braided fast charging cable neatly coiled, aluminum connectors`;
-  } else if (n.includes("power") || n.includes("batt") || n.includes("externe")) {
-    subject = `slim portable power bank external battery pack with digital display, metallic finish`;
-  } else if (n.includes("supp") || n.includes("trepied") || n.includes("auto")) {
-    subject = `magnetic car dashboard phone holder mount, aluminum alloy`;
-  } else if (studioImagePrompt && studioImagePrompt.length > 10) {
-    subject = studioImagePrompt.slice(0, 150);
-  } else {
-    subject = `${nom || "modern smartphone tech accessory"} ${marque || ""}`.trim();
+  const models = ["gemini-2.0-flash-exp-image-generation", "gemini-2.5-flash-image"];
+  const prompt = `Keep the EXACT same product from this photo (${nom || categorie || "product"}${marque && marque !== "Neutre" ? ` ${marque}` : ""}) without changing its shape, label, text, or colors. Place it centered on a clean, bright, luxury cinematic studio background (soft white-to-light-pearl backdrop) with soft natural studio contact shadow underneath, enhanced sharpness, balanced lighting, and commercial packshot quality.`;
+
+  for (const model of models) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`;
+      const res = await fetchWithTimeout(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{
+            parts: [
+              { text: prompt },
+              { inlineData: { mimeType: imageData.mimeType, data: imageData.base64 } }
+            ]
+          }],
+          generationConfig: {
+            responseModalities: ["IMAGE", "TEXT"]
+          }
+        })
+      }, 15000);
+
+      if (!res.ok) continue;
+      const data = await res.json();
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      const imgPart = parts.find(p => p.inlineData && p.inlineData.data);
+      if (imgPart) {
+        const outBuf = Buffer.from(imgPart.inlineData.data, "base64");
+        const cleanJpeg = await sharp(outBuf)
+          .resize(1000, 1000, { fit: "contain", background: { r: 255, g: 255, b: 255, alpha: 1 } })
+          .jpeg({ quality: 90 })
+          .toBuffer();
+        return `data:image/jpeg;base64,${cleanJpeg.toString("base64")}`;
+      }
+    } catch (e) {}
+  }
+  return null;
+}
+
+/**
+ * Amélioration locale Studio Cinématique via Sharp sur la VRAIE photo du produit :
+ * 1. Analyse les bords pour détourer proprement un fond uni/simple (table, mur, drap...) et le remplacer
+ *    par un fond studio cinématique blanc nacré avec ombre douce au sol.
+ * 2. Améliore la netteté, le contraste, la luminosité et l'éclat des couleurs tout en gardant exactement le même produit.
+ */
+async function enhancePhotoCinematicStudio(rawBuffer) {
+  const SIZE = 1000;
+  const { data: srcRaw, info } = await sharp(rawBuffer)
+    .rotate()
+    .resize(780, 780, { fit: "inside", withoutEnlargement: false })
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  const w = info.width;
+  const h = info.height;
+  const totalPx = w * h;
+
+  // Échantillonner les pixels de la bordure externe (épaisseur 3px)
+  const borderSamples = [];
+  const margin = Math.min(4, Math.floor(Math.min(w, h) / 10));
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (x < margin || x >= w - margin || y < margin || y >= h - margin) {
+        const idx = (y * w + x) * 4;
+        borderSamples.push([srcRaw[idx], srcRaw[idx + 1], srcRaw[idx + 2]]);
+      }
+    }
   }
 
-  const angle = slot === "secondaire" 
-    ? "45 degree isometric perspective angle" 
+  let meanR = 255, meanG = 255, meanB = 255;
+  for (const [r, g, b] of borderSamples) {
+    meanR += r; meanG += g; meanB += b;
+  }
+  const nSamples = Math.max(1, borderSamples.length);
+  meanR /= nSamples; meanG /= nSamples; meanB /= nSamples;
+
+  let varianceSum = 0;
+  for (const [r, g, b] of borderSamples) {
+    const dr = r - meanR, dg = g - meanG, db = b - meanB;
+    varianceSum += dr * dr + dg * dg + db * db;
+  }
+  const stdDev = Math.sqrt(varianceSum / nSamples);
+
+  // Tenter le nettoyage de fond par flood-fill depuis les bords si la bordure est suffisamment homogène
+  let didCleanBackground = false;
+  let productLayerBuffer = null;
+
+  if (stdDev <= 52 && totalPx > 0) {
+    const visited = new Uint8Array(totalPx);
+    const bgMask = new Uint8Array(totalPx); // 1 = arrière-plan supprimé
+    const queue = new Int32Array(totalPx);
+    let qHead = 0, qTail = 0;
+
+    const maxGlobalDist = Math.max(36, Math.min(68, stdDev * 1.65 + 24));
+    const maxStepDist = 26;
+
+    const colorDistToMean = (idx) => {
+      const dr = srcRaw[idx] - meanR;
+      const dg = srcRaw[idx + 1] - meanG;
+      const db = srcRaw[idx + 2] - meanB;
+      return Math.sqrt(dr * dr + dg * dg + db * db);
+    };
+
+    const enqueue = (p) => {
+      if (visited[p]) return;
+      const d = colorDistToMean(p * 4);
+      if (d <= maxGlobalDist) {
+        visited[p] = 1;
+        bgMask[p] = 1;
+        queue[qTail++] = p;
+      }
+    };
+
+    for (let x = 0; x < w; x++) {
+      enqueue(x);
+      enqueue((h - 1) * w + x);
+    }
+    for (let y = 0; y < h; y++) {
+      enqueue(y * w);
+      enqueue(y * w + (w - 1));
+    }
+
+    const dirs = [-1, 1, -w, w];
+    while (qHead < qTail) {
+      const cur = queue[qHead++];
+      const curIdx = cur * 4;
+      const cx = cur % w;
+      const cy = Math.floor(cur / w);
+
+      for (let d = 0; d < 4; d++) {
+        const nx = d === 0 ? cx - 1 : d === 1 ? cx + 1 : cx;
+        const ny = d === 2 ? cy - 1 : d === 3 ? cy + 1 : cy;
+        if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+        const np = ny * w + nx;
+        if (visited[np]) continue;
+        visited[np] = 1;
+
+        const nIdx = np * 4;
+        const distMean = colorDistToMean(nIdx);
+        const stepDr = srcRaw[nIdx] - srcRaw[curIdx];
+        const stepDg = srcRaw[nIdx + 1] - srcRaw[curIdx + 1];
+        const stepDb = srcRaw[nIdx + 2] - srcRaw[curIdx + 2];
+        const distStep = Math.sqrt(stepDr * stepDr + stepDg * stepDg + stepDb * stepDb);
+
+        if (distMean <= maxGlobalDist && distStep <= maxStepDist) {
+          bgMask[np] = 1;
+          queue[qTail++] = np;
+        }
+      }
+    }
+
+    const removedRatio = qTail / totalPx;
+    if (removedRatio >= 0.08 && removedRatio <= 0.88) {
+      const outRaw = Buffer.from(srcRaw);
+
+      // Adoucir les contours (feathering 1px autour de la frontière objet/fond)
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const p = y * w + x;
+          if (bgMask[p]) {
+            outRaw[p * 4 + 3] = 0;
+          } else {
+            let bgNeighbors = 0;
+            if (bgMask[p - 1]) bgNeighbors++;
+            if (bgMask[p + 1]) bgNeighbors++;
+            if (bgMask[p - w]) bgNeighbors++;
+            if (bgMask[p + w]) bgNeighbors++;
+            if (bgNeighbors > 0) {
+              outRaw[p * 4 + 3] = bgNeighbors >= 3 ? 90 : bgNeighbors === 2 ? 170 : 225;
+            }
+          }
+        }
+      }
+      // Bords externes transparents
+      for (let x = 0; x < w; x++) {
+        if (bgMask[x]) outRaw[x * 4 + 3] = 0;
+        const bp = (h - 1) * w + x;
+        if (bgMask[bp]) outRaw[bp * 4 + 3] = 0;
+      }
+      for (let y = 0; y < h; y++) {
+        const lp = y * w;
+        if (bgMask[lp]) outRaw[lp * 4 + 3] = 0;
+        const rp = y * w + (w - 1);
+        if (bgMask[rp]) outRaw[rp * 4 + 3] = 0;
+      }
+
+      try {
+        const trimmedPng = await sharp(outRaw, { raw: { width: w, height: h, channels: 4 } })
+          .trim({ threshold: 12 })
+          .resize(780, 780, { fit: "inside", withoutEnlargement: false })
+          .modulate({ brightness: 1.05, saturation: 1.12 })
+          .sharpen({ sigma: 1.15, m1: 0.65, m2: 1.5 })
+          .png()
+          .toBuffer();
+        productLayerBuffer = trimmedPng;
+        didCleanBackground = true;
+      } catch (trimErr) {
+        didCleanBackground = false;
+      }
+    }
+  }
+
+  // Fallback sûr si fond complexe : améliorer lumière, contraste & netteté sur la photo complète dans un cadre studio doux
+  if (!didCleanBackground || !productLayerBuffer) {
+    const enhancedPhoto = await sharp(rawBuffer)
+      .rotate()
+      .resize(840, 840, { fit: "inside", withoutEnlargement: false })
+      .modulate({ brightness: 1.06, saturation: 1.14 })
+      .sharpen({ sigma: 1.2, m1: 0.7, m2: 1.6 })
+      .png()
+      .toBuffer({ resolveWithObject: true });
+
+    const pw = enhancedPhoto.info.width;
+    const ph = enhancedPhoto.info.height;
+    const radius = 26;
+
+    const maskSvg = Buffer.from(
+      `<svg width="${pw}" height="${ph}" xmlns="http://www.w3.org/2000/svg"><rect x="0" y="0" width="${pw}" height="${ph}" rx="${radius}" ry="${radius}" fill="#ffffff"/></svg>`
+    );
+
+    productLayerBuffer = await sharp(enhancedPhoto.data)
+      .ensureAlpha()
+      .composite([{ input: maskSvg, blend: "dest-in" }])
+      .png()
+      .toBuffer();
+  }
+
+  const pMeta = await sharp(productLayerBuffer).metadata();
+  const pw = pMeta.width || 700;
+  const ph = pMeta.height || 700;
+  const shadowWidth = Math.round(Math.min(760, pw * 0.86));
+  const shadowY = Math.min(SIZE - 56, Math.round(SIZE / 2 + ph / 2 - 10));
+
+  // Fond studio cinématique : dégradé radial lumineux blanc nacré + ombre douce réaliste
+  const studioSvg = Buffer.from(`
+    <svg width="${SIZE}" height="${SIZE}" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <radialGradient id="studioBg" cx="50%" cy="44%" r="68%">
+          <stop offset="0%" stop-color="#FFFFFF" />
+          <stop offset="68%" stop-color="#F8FAFC" />
+          <stop offset="100%" stop-color="#E8EEF5" />
+        </radialGradient>
+        <radialGradient id="groundShadow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="rgba(15, 23, 42, 0.22)" />
+          <stop offset="55%" stop-color="rgba(15, 23, 42, 0.08)" />
+          <stop offset="100%" stop-color="rgba(15, 23, 42, 0)" />
+        </radialGradient>
+      </defs>
+      <rect width="${SIZE}" height="${SIZE}" fill="url(#studioBg)" />
+      <ellipse cx="${SIZE / 2}" cy="${shadowY}" rx="${Math.round(shadowWidth / 2)}" ry="26" fill="url(#groundShadow)" />
+    </svg>
+  `);
+
+  const finalJpeg = await sharp(studioSvg)
+    .composite([{ input: productLayerBuffer, gravity: "center" }])
+    .jpeg({ quality: 91, mozjpeg: true })
+    .toBuffer();
+
+  return `data:image/jpeg;base64,${finalJpeg.toString("base64")}`;
+}
+
+/**
+ * Améliore la photo réelle fournie en rendu Studio Cinématique (ou génère depuis texte uniquement si aucune photo n'est fournie)
+ */
+async function enhanceProductPhotoToStudio({ photoUrl, nom, marque, categorie, studioImagePrompt, slot = "principale" }) {
+  if (photoUrl) {
+    const imageData = await parseImageData(photoUrl);
+    if (imageData && imageData.rawBuffer) {
+      // 1. Tenter retouche générative Gemini (si clé Gemini valide configurée)
+      const geminiEdited = await tryGeminiStudioEdit(imageData, { nom, marque, categorie });
+      if (geminiEdited) return geminiEdited;
+
+      // 2. Retouche Studio Cinématique haute précision via Sharp (conserve 100% le même produit)
+      try {
+        return await enhancePhotoCinematicStudio(imageData.rawBuffer);
+      } catch (err) {
+        console.warn("[AI Photo Studio] Échec traitement Sharp:", err.message);
+      }
+    }
+  }
+
+  return generateStudioPhotoUrl({ nom, marque, categorie, studioImagePrompt, slot });
+}
+
+/**
+ * Génération d'une image de secours uniquement lorsqu'aucune photo réelle n'a été uploadée
+ */
+function generateStudioPhotoUrl({ nom, marque, categorie, studioImagePrompt, slot = "principale" }) {
+  const subject = (studioImagePrompt && studioImagePrompt.length > 10)
+    ? studioImagePrompt.slice(0, 180)
+    : `${nom || categorie || "product"} ${marque && marque !== "Neutre" ? marque : ""}`.trim();
+
+  const angle = slot === "secondaire"
+    ? "45 degree isometric perspective angle"
     : "front commercial product packshot";
 
-  const fullPrompt = `commercial product advertising photography of ${subject}, ${angle}, isolated on seamless pure white studio background, soft studio lightbox illumination, sharp focus, 8k resolution, high quality e-commerce advertisement catalog photo, centered, no watermark`;
-
+  const fullPrompt = `commercial product advertising photography of ${subject}, ${angle}, isolated on clean luxury cinematic studio white background, soft studio lighting, sharp focus, 8k resolution, centered, no watermark`;
   const cleanPrompt = encodeURIComponent(fullPrompt.replace(/[^a-zA-Z0-9 ,.-]/g, "").slice(0, 300));
   const seed = Math.floor(Math.random() * 900000) + 1000;
   return `https://image.pollinations.ai/prompt/${cleanPrompt}?width=800&height=800&nologo=true&model=turbo&seed=${seed}`;
@@ -432,6 +739,7 @@ function generateStudioPhotoUrl({ nom, marque, categorie, studioImagePrompt, slo
 module.exports = {
   generateProductDetails,
   generateStudioPhotoUrl,
+  enhanceProductPhotoToStudio,
   callGroq,
   callGemini,
   callCohere

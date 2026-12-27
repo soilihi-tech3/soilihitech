@@ -100,7 +100,8 @@ export default function ImageUploader({
         nom: productContext?.nom || "",
         marque: productContext?.marque || "",
         categorie: productContext?.categorie || "",
-        slot
+        slot,
+        photoUrl: value || ""
       });
 
       if (res.data?.studioImageUrl) {

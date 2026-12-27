@@ -1,5 +1,5 @@
 import { SkeletonTableRows } from "../../components/Skeleton.jsx";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { toast } from "react-hot-toast";
 import { PlusCircle, List, Pencil, Trash2, AlertTriangle, CheckCircle, Package, X, Wand2, Sparkles, Loader2, Smartphone, Shield, Zap, Eye, EyeOff, CheckCircle2, Printer, Star, ChevronDown, ChevronRight, Plus, Palette, Layers, Upload, Link as LinkIcon, Building, User } from "lucide-react";
 import api from "../../api";
@@ -58,6 +58,7 @@ export default function AdminProduits() {
   const [aiInstructions, setAiInstructions] = useState("");
   const [lastAiProvider, setLastAiProvider] = useState(null);
   const [aiPhotoModal, setAiPhotoModal] = useState(null);
+  const aiPhotoInputRef = useRef(null);
   
   // États de filtre
   const [search, setSearch] = useState("");
@@ -121,6 +122,45 @@ export default function AdminProduits() {
   const boutiqueCurrencies = getBoutiqueCurrencies(boutique);
   const formBoutiqueCurrencies = getBoutiqueCurrencies(currentBoutiqueObj);
 
+  function handleAiPhotoUpload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const MAX_DIM = 1000;
+          let width = img.width;
+          let height = img.height;
+          if (width > MAX_DIM || height > MAX_DIM) {
+            const ratio = Math.min(MAX_DIM / width, MAX_DIM / height);
+            width = Math.round(width * ratio);
+            height = Math.round(height * ratio);
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, width, height);
+          const dataUrl = canvas.toDataURL("image/jpeg", 0.86);
+          set("imageUrl", dataUrl);
+          toast.success("Photo chargée pour l'IA ! Cliquez sur Générer.");
+        } catch (err) {
+          set("imageUrl", event.target.result);
+        } finally {
+          if (aiPhotoInputRef.current) aiPhotoInputRef.current.value = "";
+        }
+      };
+      img.onerror = () => {
+        set("imageUrl", event.target.result);
+        if (aiPhotoInputRef.current) aiPhotoInputRef.current.value = "";
+      };
+      img.src = event.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
   // Fonction de génération automatique IA avec failover
   async function handleAiGenerate() {
     if (!form.nom && !form.imageUrl && !aiInstructions) {
@@ -146,7 +186,10 @@ export default function AdminProduits() {
           const next = { ...prev };
           if (res.data.nom) next.nom = res.data.nom;
           if (res.data.description) {
-            next.description = `${res.data.description}\n\nSpécifications techniques :\n${res.data.specifications || ""}`;
+            const specs = (res.data.specifications || "").trim();
+            next.description = specs
+              ? `${res.data.description}\n\nSpécifications :\n${specs}`
+              : res.data.description;
           }
           if (res.data.marque) {
             const matchedM = marques.find(m => m.nom.toLowerCase().includes(res.data.marque.toLowerCase()));
@@ -2057,10 +2100,10 @@ export default function AdminProduits() {
                   </div>
                   <div>
                     <h4 style={{ margin: 0, fontSize: 15, fontWeight: 800, color: "#fff" }}>
-                      Assistant IA Soilihitech (Groq • Gemini • Cohere)
+                      Assistant IA (Photo Studio &amp; Description)
                     </h4>
                     <span style={{ fontSize: 11.5, color: "#94A3B8" }}>
-                      Génération automatique de photo studio & description vendeuse avec basculement automatique en cas de panne
+                      Uploadez la photo de votre article : l'IA améliore la qualité sur fond studio cinématique propre et rédige une description fidèle.
                     </span>
                   </div>
                 </div>
@@ -2081,6 +2124,66 @@ export default function AdminProduits() {
 
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 <input
+                  ref={aiPhotoInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleAiPhotoUpload}
+                  style={{ display: "none" }}
+                />
+
+                {form.imageUrl && (
+                  <div style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 12,
+                    padding: "8px 12px",
+                    borderRadius: 12,
+                    background: "rgba(255,255,255,0.06)",
+                    border: "1px solid rgba(255,255,255,0.14)"
+                  }}>
+                    <img
+                      src={form.imageUrl}
+                      alt="Photo pour IA"
+                      style={{
+                        width: 48,
+                        height: 48,
+                        borderRadius: 8,
+                        objectFit: "contain",
+                        background: "#fff",
+                        flexShrink: 0
+                      }}
+                    />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: "#34D399" }}>
+                        Photo prête pour l'analyse IA &amp; rendu studio
+                      </div>
+                      <div style={{ fontSize: 11, color: "#94A3B8" }}>
+                        L'IA conservera exactement ce produit en améliorant la netteté et l'arrière-plan.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => set("imageUrl", "")}
+                      title="Retirer cette photo"
+                      style={{
+                        background: "rgba(255,255,255,0.1)",
+                        border: "none",
+                        color: "#CBD5E1",
+                        width: 28,
+                        height: 28,
+                        borderRadius: "50%",
+                        cursor: "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center"
+                      }}
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                )}
+
+                <input
                   type="text"
                   className="bs-input"
                   style={{
@@ -2089,12 +2192,34 @@ export default function AdminProduits() {
                     color: "#fff",
                     fontSize: 13
                   }}
-                  placeholder="Consignes facultatives pour l'IA (ex: Coque antichoc mate avec bords renforcés pour Tecno Spark 20)"
+                  placeholder="Consignes facultatives pour l'IA (ex: Parfum sucré 30ml, Coque antichoc mate iPhone 15...)"
                   value={aiInstructions}
                   onChange={(e) => setAiInstructions(e.target.value)}
                 />
 
                 <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    onClick={() => aiPhotoInputRef.current?.click()}
+                    disabled={aiLoading}
+                    style={{
+                      background: "rgba(255,255,255,0.1)",
+                      color: "#fff",
+                      border: "1px solid rgba(255,255,255,0.22)",
+                      padding: "10px 15px",
+                      borderRadius: 12,
+                      fontSize: 13,
+                      fontWeight: 700,
+                      cursor: aiLoading ? "not-allowed" : "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 7
+                    }}
+                  >
+                    <Upload size={15} />
+                    {form.imageUrl ? "Changer la photo" : "Uploader la photo"}
+                  </button>
+
                   <button
                     type="button"
                     onClick={handleAiGenerate}
@@ -2118,19 +2243,15 @@ export default function AdminProduits() {
                     {aiLoading ? (
                       <>
                         <Loader2 size={16} className="animate-spin" />
-                        Génération IA en cours (Groq -&gt; Gemini -&gt; Cohere)...
+                        Analyse photo &amp; studio en cours...
                       </>
                     ) : (
                       <>
                         <Wand2 size={16} />
-                        Générer la photo studio & la description
+                        Générer la photo studio &amp; la description
                       </>
                     )}
                   </button>
-
-                  <span style={{ fontSize: 11.5, color: "#64748B" }}>
-                    {form.imageUrl ? "Photo détectée : l'IA va générer une version studio et optimiser la fiche" : "Astuce : Uploadez d'abord une photo ci-dessous pour un rendu studio encore plus précis"}
-                  </span>
                 </div>
               </div>
             </div>
@@ -2906,7 +3027,7 @@ export default function AdminProduits() {
                   color: "#1D4ED8", letterSpacing: "0.5px", marginBottom: 10,
                   display: "flex", alignItems: "center", gap: 4
                 }}>
-                  <Sparkles size={13} color="#2563EB" /> 2. Photo Studio IA (Fond Blanc)
+                  <Sparkles size={13} color="#2563EB" /> 2. Photo Studio Cinématique IA
                 </span>
                 <div style={{
                   width: "100%", height: 180, borderRadius: 10, background: "#ffffff",

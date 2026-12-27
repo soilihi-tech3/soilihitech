@@ -3028,13 +3028,13 @@ router.delete("/testimonials/:id", requireRole("admin", "employe", "super_admin"
 });
 
 /* ── ASSISTANT IA MULTI-FOURNISSEURS (GROQ + GEMINI + COHERE AVEC FAILOVER) ── */
-const { generateProductDetails, generateStudioPhotoUrl } = require("../services/aiService");
+const { generateProductDetails, enhanceProductPhotoToStudio } = require("../services/aiService");
 
 router.post("/ai/enhance-product", async (req, res, next) => {
   try {
     const { nom, marque, categorie, userInstructions, photoKeywords, photoUrl } = req.body;
     
-    // 1. Génération intelligente du contenu et de la description (Groq -> Gemini -> Cohere)
+    // 1. Génération intelligente du contenu et de la description (Vision prioritaire si photo fournie)
     const aiDetails = await generateProductDetails({
       nom,
       marque,
@@ -3044,8 +3044,9 @@ router.post("/ai/enhance-product", async (req, res, next) => {
       photoUrl
     });
 
-    // 2. Génération du visuel studio épuré haute résolution
-    const studioImageUrl = generateStudioPhotoUrl({
+    // 2. Amélioration studio cinématique de la VRAIE photo (ou génération si aucune photo fournie)
+    const studioImageUrl = await enhanceProductPhotoToStudio({
+      photoUrl,
       nom: aiDetails.nom || nom,
       marque: aiDetails.marque || marque,
       categorie: aiDetails.famille || categorie,
@@ -3069,14 +3070,15 @@ router.post("/ai/enhance-product", async (req, res, next) => {
   }
 });
 
-// Génération ciblée de photo publicitaire studio pro sur fond blanc pour un champ photo précis
+// Génération ciblée / amélioration studio pro de la photo d'un produit
 router.post("/ai/generate-studio-photo", async (req, res, next) => {
   try {
-    const { nom, marque, categorie, slot, customPrompt } = req.body;
-    const studioImageUrl = generateStudioPhotoUrl({
-      nom: nom || "Accessoire smartphone",
+    const { nom, marque, categorie, slot, customPrompt, photoUrl } = req.body;
+    const studioImageUrl = await enhanceProductPhotoToStudio({
+      photoUrl: photoUrl || null,
+      nom: nom || "Produit",
       marque: marque || "",
-      categorie: categorie || "Accessoire",
+      categorie: categorie || "Produit",
       studioImagePrompt: customPrompt || "",
       slot: slot || "principale"
     });
