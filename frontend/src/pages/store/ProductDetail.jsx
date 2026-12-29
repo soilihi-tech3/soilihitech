@@ -924,14 +924,6 @@ export default function ProductDetail() {
                 {product.marque?.nom || product.Marque?.nom}
               </span>
             )}
-
-            <span style={{ 
-              display: "inline-flex", alignItems: "center", gap: 5,
-              background: "#F0FDF4", color: "#166534", border: "1px solid #BBF7D0",
-              padding: "3px 10px", borderRadius: 12, fontSize: 11.5, fontWeight: 800 
-            }}>
-              Garantie 100% Neuf & Testé
-            </span>
           </div>
 
           {/* TITRE + ICÔNES FAVORI & PARTAGER TOUJOURS CÔTE À CÔTE */}
