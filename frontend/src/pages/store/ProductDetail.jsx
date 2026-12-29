@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef, useMemo } from "react";
 import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
-import { ArrowLeft, Tag, Star, ShoppingBag, CheckCircle, Heart, Minus, Plus, Search, AlertTriangle, ChevronLeft, ChevronRight, Smartphone, Check, Clock, Trash2, X, Share2, MessageCircle } from "lucide-react";
+import { ArrowLeft, Tag, Star, ShoppingBag, CheckCircle, Heart, Minus, Plus, Search, AlertTriangle, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Smartphone, Check, Clock, Trash2, X, Share2, MessageCircle } from "lucide-react";
 import api, { SLUG } from "../../api";
 import Stars from "../../components/Stars.jsx";
 import ProductCard from "../../components/ProductCard.jsx";
@@ -215,11 +215,13 @@ export default function ProductDetail() {
   const [zoomPos, setZoomPos] = useState({ x: 50, y: 50 });
   const [isZoomed, setIsZoomed] = useState(false);
 
-  // Share modal state
+  // Share modal & collapsible description state
   const [showShareModal, setShowShareModal] = useState(false);
+  const [descExpanded, setDescExpanded] = useState(false);
 
   useEffect(() => {
     setShowShareModal(false);
+    setDescExpanded(false);
   }, [id]);
 
   const getFavKey = () => (user && user.id ? `favorites_user_${user.id}` : "favorites_guest");
@@ -739,7 +741,7 @@ export default function ProductDetail() {
           ) : isMaxStockReached ? (
             <><AlertTriangle size={isSticky ? 18 : 20} /> {isSticky ? `Max (${totalInCart}/${product.stock})` : `Stock max en panier (${totalInCart}/${product.stock})`}</>
           ) : (
-            <><ShoppingBag size={isSticky ? 18 : 20} /> Ajouter au panier · {fcfa(currentPrice * quantity, activeCurrency)}</>
+            <><ShoppingBag size={isSticky ? 18 : 20} /> Ajouter au panier</>
           )}
         </button>
       </>
@@ -1463,9 +1465,37 @@ export default function ProductDetail() {
             {renderPurchaseControls(false)}
           </div>
 
-          <p style={{ color: "var(--muted)", fontSize: 15, maxWidth: 560, lineHeight: 1.65, marginBottom: 28, textWrap: "pretty" }}>
-            {product.description || (displayStock > 0 ? `Produit de qualité supérieure disponible en stock (${displayStock} ${product.unite}).` : "Rupture de stock temporaire.")}
-          </p>
+          {(() => {
+            const fullDescription = product.description || (displayStock > 0 ? `Produit de qualité supérieure disponible en stock (${displayStock} ${product.unite}).` : "Rupture de stock temporaire.");
+            const canToggleDescription = fullDescription.trim().length > 110;
+            return (
+              <div className="bs-pdp-desc-wrap">
+                <p className={`bs-pdp-desc-text ${!descExpanded && canToggleDescription ? "is-collapsed" : ""}`}>
+                  {fullDescription}
+                </p>
+                {canToggleDescription && (
+                  <button
+                    type="button"
+                    className="bs-pdp-desc-toggle"
+                    onClick={() => setDescExpanded((prev) => !prev)}
+                    aria-expanded={descExpanded}
+                  >
+                    {descExpanded ? (
+                      <>
+                        <ChevronUp size={15} />
+                        <span>Voir moins</span>
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown size={15} />
+                        <span>Voir plus</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+            );
+          })()}
 
           {/* ALERTE RUPTURE DE STOCK SUR VARIANTE SÉLECTIONNÉE */}
           {isAnySelectedVariantOutOfStock && (

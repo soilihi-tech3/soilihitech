@@ -4722,32 +4722,20 @@ html[data-theme="dark"] .bs-wa-label strong {
 
 .bs-pdp-sticky-bar {
   position: fixed;
-  left: 50%;
-  bottom: 16px;
-  transform: translate(-50%, 140%);
-  opacity: 0;
-  pointer-events: none;
-  width: min(920px, calc(100% - 32px));
+  box-sizing: border-box;
   background: var(--card);
   border: 1.5px solid var(--line);
-  border-radius: 20px;
-  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16);
-  padding: 10px 16px;
   z-index: 998;
   transition: transform 0.24s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease;
-}
-
-.bs-pdp-sticky-bar.is-desktop-visible {
-  transform: translate(-50%, 0);
-  opacity: 1;
-  pointer-events: auto;
 }
 
 .bs-pdp-sticky-inner {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 14px;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .bs-pdp-sticky-product {
@@ -4795,11 +4783,72 @@ html[data-theme="dark"] .bs-wa-label strong {
 .bs-pdp-sticky-controls {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
   flex-shrink: 0;
 }
 
+.bs-pdp-desc-wrap {
+  margin-bottom: 24px;
+  max-width: 560px;
+}
+
+.bs-pdp-desc-text {
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.65;
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.bs-pdp-desc-text.is-collapsed {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.bs-pdp-desc-toggle {
+  margin-top: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--forest);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.bs-pdp-desc-toggle:hover {
+  background: var(--forest-light);
+  border-color: var(--forest);
+}
+
 @media (min-width: 993px) {
+  .bs-pdp-sticky-bar {
+    left: 50%;
+    bottom: 16px;
+    transform: translate(-50%, 140%);
+    opacity: 0;
+    pointer-events: none;
+    width: min(920px, calc(100% - 32px));
+    border-radius: 20px;
+    box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16);
+    padding: 10px 16px;
+  }
+  .bs-pdp-sticky-bar.is-desktop-visible {
+    transform: translate(-50%, 0);
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .bs-pdp-sticky-inner {
+    justify-content: space-between;
+  }
   body.bs-has-pdp-bar .bs-wa-float-widget {
     bottom: 92px;
   }
@@ -4809,23 +4858,29 @@ html[data-theme="dark"] .bs-wa-label strong {
   .bs-pdp-inline-buy {
     display: none;
   }
-  .bs-pdp-sticky-bar {
+  .bs-pdp-sticky-bar,
+  .bs-pdp-sticky-bar.is-desktop-visible {
     left: 0;
     right: 0;
     bottom: 60px;
     width: 100%;
-    transform: none;
+    max-width: 100%;
+    transform: none !important;
     opacity: 1;
     pointer-events: auto;
     border-radius: 0;
     border-left: none;
     border-right: none;
     border-bottom: none;
-    padding: 9px max(12px, env(safe-area-inset-right, 0px)) 9px max(12px, env(safe-area-inset-left, 0px));
+    padding: 10px max(14px, env(safe-area-inset-right, 0px)) 10px max(14px, env(safe-area-inset-left, 0px));
     box-shadow: 0 -6px 22px rgba(15, 23, 42, 0.12);
   }
   .bs-pdp-sticky-controls {
     flex: 1;
+    width: 100%;
+    max-width: 460px;
+    margin: 0 auto;
+    justify-content: center;
   }
   body.bs-has-pdp-bar {
     padding-bottom: 138px;
