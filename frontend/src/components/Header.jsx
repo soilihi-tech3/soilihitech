@@ -190,9 +190,70 @@ export default function Header({ setCartOpen: setCartOpenProp }) {
     setIsSearchFocused(false);
   }
 
+  // Barre de catégories intelligente au scroll :
+  // - Disparait en douceur lors du scroll vers le bas pour libérer la vue
+  // - Réapparait instantanément dès qu'on scrolle vers le haut (ou en haut de page)
+  const [catBarHidden, setCatBarHidden] = useState(false);
+  const lastScrollYRef = useRef(0);
+  const lastCatToggleRef = useRef(0);
+
+  useEffect(() => {
+    setCatBarHidden(false);
+    lastScrollYRef.current = window.scrollY || 0;
+  }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    let rafId = null;
+    const onScroll = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        const currentY = Math.max(0, window.scrollY || window.pageYOffset || 0);
+        const now = Date.now();
+
+        if (categoriesOpen || isSearchFocused || mobileSearchOpen || (showDropdown && query.trim())) {
+          setCatBarHidden(false);
+          lastScrollYRef.current = currentY;
+          return;
+        }
+
+        if (currentY <= 48) {
+          if (catBarHidden) {
+            setCatBarHidden(false);
+            lastCatToggleRef.current = now;
+          }
+          lastScrollYRef.current = currentY;
+          return;
+        }
+
+        const delta = currentY - lastScrollYRef.current;
+        if (now - lastCatToggleRef.current < 260) {
+          lastScrollYRef.current = currentY;
+          return;
+        }
+
+        if (delta > 14 && currentY > 120 && !catBarHidden) {
+          setCatBarHidden(true);
+          lastCatToggleRef.current = now;
+        } else if (delta < -10 && catBarHidden) {
+          setCatBarHidden(false);
+          lastCatToggleRef.current = now;
+        }
+
+        lastScrollYRef.current = currentY;
+      });
+    };
+
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [catBarHidden, categoriesOpen, isSearchFocused, mobileSearchOpen, showDropdown, query]);
+
   return (
     <>
-      <header style={{ background: "var(--card)", borderBottom: "1px solid var(--line)", position: "sticky", top: 0, zIndex: 1000, boxShadow: "0 2px 12px rgba(0,0,0,0.05)" }}>
+      <header className="bs-site-header" style={{ background: "var(--card)", borderBottom: "1px solid var(--line)", position: "sticky", top: 0, zIndex: 1000, boxShadow: "0 2px 12px rgba(0,0,0,0.05)" }}>
         {/* ROW 1: MAIN HEADER ROW (Z-INDEX ÉLEVÉ POUR FLOTTER AU-DESSUS DE TOUT) */}
         <div className="bs-header-row-1" style={{ position: "relative", zIndex: 2000, maxWidth: 1520, margin: "0 auto", padding: "12px clamp(10px, 2.5vw, 36px)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
 
@@ -1003,8 +1064,19 @@ export default function Header({ setCartOpen: setCartOpenProp }) {
           </div>
         </div>
 
-        {/* ROW 3: SECONDARY CATEGORIES BAR & GALLERY (DROPDOWN PLEINEMENT VISIBLE ET FLOTTANT) */}
-        <div style={{ background: "var(--paper)", borderBottom: "1px solid var(--line)", padding: "10px clamp(16px, 2.5vw, 36px)", width: "100%", boxSizing: "border-box", position: "relative", zIndex: 50 }}>
+        {/* ROW 3: SECONDARY CATEGORIES BAR & GALLERY (AUTO-HIDE AU SCROLL BAS / RAPPEL AU SCROLL HAUT) */}
+        <div
+          className={`bs-catbar-wrapper ${catBarHidden && !categoriesOpen ? "is-hidden" : ""}`}
+          style={{
+            background: "var(--paper)",
+            borderBottom: "1px solid var(--line)",
+            padding: "10px clamp(16px, 2.5vw, 36px)",
+            width: "100%",
+            boxSizing: "border-box",
+            position: "relative",
+            zIndex: 50
+          }}
+        >
           <div style={{ maxWidth: 1520, margin: "0 auto", display: "flex", alignItems: "center", gap: 16, width: "100%", boxSizing: "border-box", position: "relative" }}>
 
             {/* DROPDOWN BUTTON FOR ALL CATEGORIES */}

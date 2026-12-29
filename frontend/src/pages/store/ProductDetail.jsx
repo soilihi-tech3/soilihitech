@@ -249,6 +249,33 @@ export default function ProductDetail() {
 
   const sliderRef = useRef(null);
   const recentSliderRef = useRef(null);
+  const inlineBuyRef = useRef(null);
+  const [showDesktopStickyBar, setShowDesktopStickyBar] = useState(false);
+
+  // Signaler au layout global la présence de la barre d'achat fixe (pour décaler le bouton WhatsApp flottant)
+  useEffect(() => {
+    document.body.classList.add("bs-has-pdp-bar");
+    return () => document.body.classList.remove("bs-has-pdp-bar");
+  }, []);
+
+  // Surveiller la visibilité du bloc d'achat inline sur desktop pour afficher la barre flottante dès qu'il sort de l'écran
+  useEffect(() => {
+    if (!product?.id) {
+      setShowDesktopStickyBar(false);
+      return;
+    }
+    const target = inlineBuyRef.current;
+    if (!target || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setShowDesktopStickyBar(!entry.isIntersecting);
+      },
+      { threshold: 0.1 }
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [product?.id]);
+
   const scrollRecentSlider = (dir) => {
     if (!recentSliderRef.current) return;
     recentSliderRef.current.scrollBy({ left: dir === "left" ? -320 : 320, behavior: "smooth" });
@@ -643,6 +670,81 @@ export default function ProductDetail() {
   function decrementQty() {
     if (quantity > 1) setQuantity(q => q - 1);
   }
+  function handleQtyInputChange(e) {
+    const val = parseInt(e.target.value, 10);
+    if (isNaN(val) || val < 1) {
+      setQuantity(1);
+    } else if (val > stockDisponible) {
+      setQuantity(stockDisponible);
+      showToast(`Quantité ajustée au stock disponible (${stockDisponible}).`, "warning");
+    } else {
+      setQuantity(val);
+    }
+  }
+
+  function renderPurchaseControls(isSticky = false) {
+    const disabledAll = isAnySelectedVariantOutOfStock;
+    const isUnavailable = product.stock <= 0 || disabledAll;
+    return (
+      <>
+        <div
+          className={`bs-pdp-qty-box ${isSticky ? "is-sticky" : ""}`}
+          style={{ opacity: isMaxStockReached || product.stock === 0 || disabledAll ? 0.6 : 1 }}
+        >
+          <button
+            type="button"
+            onClick={decrementQty}
+            disabled={quantity <= 1 || disabledAll}
+            aria-label="Diminuer la quantité"
+            className="bs-pdp-qty-btn"
+          >
+            <Minus size={isSticky ? 16 : 17} />
+          </button>
+          <input
+            type="number"
+            min="1"
+            max={stockDisponible}
+            value={quantity}
+            disabled={disabledAll}
+            aria-label="Quantité"
+            onChange={handleQtyInputChange}
+            className="bs-pdp-qty-input"
+          />
+          <button
+            type="button"
+            onClick={incrementQty}
+            disabled={quantity >= stockDisponible || disabledAll}
+            aria-label="Augmenter la quantité"
+            className="bs-pdp-qty-btn"
+          >
+            <Plus size={isSticky ? 16 : 17} />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          className={`bs-btn-primary bs-pdp-add-btn ${isSticky ? "is-sticky" : ""}`}
+          disabled={isUnavailable}
+          style={{
+            background: isUnavailable ? "var(--line)" : isMaxStockReached ? "#D97706" : undefined,
+            color: isUnavailable ? "var(--muted)" : undefined,
+            cursor: isUnavailable ? "not-allowed" : "pointer"
+          }}
+          onClick={handleAddToCart}
+        >
+          {added ? (
+            <><CheckCircle size={isSticky ? 18 : 20} /> Ajouté au panier !</>
+          ) : disabledAll ? (
+            <><AlertTriangle size={isSticky ? 18 : 20} /> {isSticky ? "Variante épuisée" : "Variante épuisée (Choisir une autre)"}</>
+          ) : isMaxStockReached ? (
+            <><AlertTriangle size={isSticky ? 18 : 20} /> {isSticky ? `Max (${totalInCart}/${product.stock})` : `Stock max en panier (${totalInCart}/${product.stock})`}</>
+          ) : (
+            <><ShoppingBag size={isSticky ? 18 : 20} /> Ajouter au panier · {fcfa(currentPrice * quantity, activeCurrency)}</>
+          )}
+        </button>
+      </>
+    );
+  }
 
   const noteMoyenne = product.avis?.length
     ? product.avis.reduce((s, a) => s + a.note, 0) / product.avis.length 
@@ -798,14 +900,209 @@ export default function ProductDetail() {
               ))}
             </div>
           )}
+        </div>
 
-          {/* ── SELECTEUR DE COULEURS (SOUS LES PHOTOS) ── */}
+        {/* INFOS PRODUIT */}
+        <div className="bs-pdp-info">
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+            <span style={{ color: "var(--sage)", fontSize: 12.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+              {product.Category?.nom || "Accessoires Téléphonie"}
+            </span>
+
+            {(product.marque?.nom || product.Marque?.nom) && (
+              <span style={{ 
+                display: "inline-flex", alignItems: "center", gap: 6,
+                background: "#EFF6FF", color: "#1D4ED8", 
+                padding: "3px 10px", borderRadius: 12, fontSize: 12, fontWeight: 800,
+                border: "1px solid #BFDBFE"
+              }}>
+                {(product.marque?.logoUrl || product.Marque?.logoUrl) && (
+                  <img src={product.marque?.logoUrl || product.Marque?.logoUrl} alt="" style={{ width: 15, height: 15, objectFit: "contain" }} />
+                )}
+                {product.marque?.nom || product.Marque?.nom}
+              </span>
+            )}
+
+            <span style={{ 
+              display: "inline-flex", alignItems: "center", gap: 5,
+              background: "#F0FDF4", color: "#166534", border: "1px solid #BBF7D0",
+              padding: "3px 10px", borderRadius: 12, fontSize: 11.5, fontWeight: 800 
+            }}>
+              Garantie 100% Neuf & Testé
+            </span>
+          </div>
+
+          {/* TITRE + ICÔNES FAVORI & PARTAGER TOUJOURS CÔTE À CÔTE */}
+          <div className="bs-pdp-title-row">
+            <h1 className="bs-pdp-title">
+              {product.nom}
+            </h1>
+            <div className="bs-pdp-title-actions">
+              <button
+                type="button"
+                className={`bs-pdp-icon-btn ${isFavorite ? "is-fav" : ""}`}
+                onClick={toggleFavorite}
+                title={isFavorite ? "Retirer des favoris" : "Ajouter aux favoris"}
+                aria-label={isFavorite ? "Retirer des favoris" : "Ajouter aux favoris"}
+              >
+                <Heart size={19} color={isFavorite ? "#DC2626" : "currentColor"} fill={isFavorite ? "#DC2626" : "none"} />
+              </button>
+              <button
+                type="button"
+                className="bs-pdp-icon-btn"
+                onClick={handleQuickShareClick}
+                title="Partager ce produit"
+                aria-label="Partager ce produit"
+              >
+                <Share2 size={18} />
+              </button>
+            </div>
+          </div>
+
+          {/* PRIX MIS EN VALEUR EN HAUT (2e ÉLÉMENT IMMÉDIATEMENT VISIBLE) */}
+          <div className="bs-pdp-price-card">
+            <div className="bs-pdp-price-main">
+              {pricing.isWholesaleActive ? (
+                <>
+                  <span className="bs-pdp-price-current is-wholesale">
+                    {fcfa(currentPrice, activeCurrency)}
+                  </span>
+                  <span className="bs-pdp-price-old">
+                    {fcfa(pricing.retailEffective, activeCurrency)}
+                  </span>
+                  <span className="bs-pdp-price-tag is-wholesale">
+                    Tarif Gros activé
+                  </span>
+                </>
+              ) : promoBase && !isCustomVariantPrice ? (
+                <>
+                  <span className="bs-pdp-price-current is-promo">
+                    {fcfa(currentPrice, activeCurrency)}
+                  </span>
+                  <span className="bs-pdp-price-old">
+                    {fcfa(regularBase, activeCurrency)}
+                  </span>
+                  <span className="bs-pdp-price-tag is-promo">
+                    Promo -{Math.max(1, Math.round(((regularBase - currentPrice) / regularBase) * 100))}%
+                  </span>
+                </>
+              ) : (
+                <span className="bs-pdp-price-current">
+                  {fcfa(currentPrice, activeCurrency)}
+                </span>
+              )}
+              {product.unite && (
+                <span className="bs-pdp-price-unit">
+                  / {product.unite}
+                </span>
+              )}
+            </div>
+
+            {pricing.hasWholesale && (
+              <div style={{
+                marginTop: 10,
+                padding: "9px 12px",
+                borderRadius: 12,
+                background: pricing.isWholesaleActive ? "#F5F3FF" : "var(--card)",
+                border: pricing.isWholesaleActive ? "1.5px solid #8B5CF6" : "1px solid var(--line)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: 8
+              }}>
+                <div>
+                  <div style={{ fontSize: 12.5, fontWeight: 800, color: pricing.isWholesaleActive ? "#5B21B6" : "var(--ink)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    <Tag size={14} color="#7C3AED" />
+                    <span>
+                      Gros dès {pricing.wholesaleMinQty} {product.unite || "pièces"} :{" "}
+                      <strong style={{ color: "#6D28D9" }}>{fcfa(pricing.wholesaleEffective, activeCurrency)}</strong>
+                      {pricing.wholesalePromo && (
+                        <span style={{ marginLeft: 6, textDecoration: "line-through", color: "var(--muted)", fontWeight: 600, fontSize: 12 }}>
+                          {fcfa(pricing.wholesaleRegular, activeCurrency)}
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 2 }}>
+                    {pricing.isWholesaleActive
+                      ? `Total pour ${quantity} ${product.unite || "pièces"} : ${fcfa(currentPrice * quantity, activeCurrency)}`
+                      : `Ajoutez ${Math.max(1, pricing.wholesaleMinQty - quantity)} de plus pour le tarif gros`}
+                  </div>
+                </div>
+                {!pricing.isWholesaleActive && (Number(product.stock ?? 0) >= pricing.wholesaleMinQty) && (
+                  <button
+                    type="button"
+                    onClick={() => setQuantity(pricing.wholesaleMinQty)}
+                    style={{
+                      padding: "5px 10px", borderRadius: 9, border: "1px solid #C4B5FD",
+                      background: "var(--card)", color: "#6D28D9", fontWeight: 800, fontSize: 11.5,
+                      cursor: "pointer"
+                    }}
+                  >
+                    Passer à {pricing.wholesaleMinQty}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* AVIS & STOCK DISPONIBLE */}
+          <div className="bs-pdp-meta-row">
+            <div className="bs-rating" style={{ margin: 0 }}>
+              <Stars note={noteMoyenne} size={16} /> 
+              <span style={{ fontWeight: 700, color: "var(--ink)", fontSize: 14.5 }}>{noteMoyenne.toFixed(1)}</span>
+              <span style={{ fontSize: 13 }}>· {product.avis?.length || 0} avis</span>
+            </div>
+
+            {(product.stock <= 0 || (isVariantSpecific && displayStock <= 0) || isAnySelectedVariantOutOfStock) ? (
+              <div style={{
+                display: "inline-flex", alignItems: "center", gap: 6,
+                padding: "5px 12px", borderRadius: 20, fontSize: 12.5, fontWeight: 700,
+                background: "#FEE2E2", color: "#DC2626", border: "1px solid #FCA5A5"
+              }}>
+                <AlertTriangle size={14} />
+                <span>
+                  Rupture de stock{activeVariantLabel ? ` · ${activeVariantLabel}` : ""}
+                </span>
+              </div>
+            ) : isMaxStockReached ? (
+              <div style={{
+                display: "inline-flex", alignItems: "center", gap: 6,
+                padding: "5px 12px", borderRadius: 20, fontSize: 12.5, fontWeight: 700,
+                background: "#FEF3C7", color: "#B45309", border: "1px solid #F59E0B"
+              }}>
+                <AlertTriangle size={14} />
+                <span>
+                  Stock max en panier ({variantInCart}/{displayStock})
+                </span>
+              </div>
+            ) : (
+              <div style={{
+                display: "inline-flex", alignItems: "center", gap: 7,
+                padding: "5px 12px", borderRadius: 20, fontSize: 12.5, fontWeight: 700,
+                background: "rgba(31, 77, 58, 0.08)", color: "var(--forest)", border: "1px solid rgba(31, 77, 58, 0.2)"
+              }}>
+                <span style={{
+                  width: 7, height: 7, borderRadius: "50%", background: "#059669",
+                  display: "inline-block", boxShadow: "0 0 0 2px rgba(5, 150, 105, 0.2)"
+                }} />
+                <span>
+                  En stock : <strong style={{ color: "var(--forest-dark)" }}>{displayStock} {product.unite || "pièce(s)"}</strong>
+                  {activeVariantLabel ? <span style={{ marginLeft: 4 }}>({activeVariantLabel})</span> : null}
+                  {variantInCart > 0 ? <span style={{ marginLeft: 4 }}>· {variantInCart} au panier</span> : null}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* ── SELECTEUR DE COULEURS (PLACÉ SOUS TITRE + PRIX + ICONES SUR MOBILE & DESKTOP) ── */}
           {couleursList.length > 0 && (
-            <div style={{ marginTop: 14, padding: "14px 16px", background: "var(--card)", borderRadius: 16, border: "1px solid var(--line)" }}>
+            <div style={{ marginBottom: 16, padding: "13px 15px", background: "var(--card)", borderRadius: 16, border: "1px solid var(--line)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 6 }}>
-                <span style={{ fontSize: 13, fontWeight: 700, color: "var(--ink)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
                   Couleur{selectedModele ? ` (${typeof selectedModele === "string" ? selectedModele : (selectedModele.nomComplet || selectedModele.nom || "")})` : ""} :{" "}
-                  <strong style={{ color: isSelectedColorOutOfStock ? "#DC2626" : "var(--forest)", textTransform: "none", fontSize: 14 }}>{selectedCouleur?.nom || "Choisir une couleur"}</strong>
+                  <strong style={{ color: isSelectedColorOutOfStock ? "#DC2626" : "var(--forest)", textTransform: "none", fontSize: 13.5 }}>{selectedCouleur?.nom || "Choisir une couleur"}</strong>
                 </span>
                 {selectedCouleur && selectedColorStock !== null && (
                   <span style={{
@@ -821,108 +1118,106 @@ export default function ProductDetail() {
 
               {displayedCouleurs.length === 0 ? (
                 <div style={{ fontSize: 12.5, color: "#B45309", background: "#FFFBEB", border: "1px solid #FDE68A", borderRadius: 10, padding: "8px 12px", fontWeight: 600 }}>
-                  Aucune couleur spécifique n'est disponible pour ce modèle. Essayez un autre modèle ci-contre.
+                  Aucune couleur spécifique n'est disponible pour ce modèle. Essayez un autre modèle ci-dessous.
                 </div>
               ) : (
-              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-                {displayedCouleurs.map((c, idx) => {
-                  const isSelected = selectedCouleur?.nom === c.nom && (selectedCouleur?.modeleAssocie || "") === (c.modeleAssocie || "");
-                  const cStock = getVariantStock(c);
-                  const isOutOfStock = cStock !== null && cStock <= 0;
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                  {displayedCouleurs.map((c, idx) => {
+                    const isSelected = selectedCouleur?.nom === c.nom && (selectedCouleur?.modeleAssocie || "") === (c.modeleAssocie || "");
+                    const cStock = getVariantStock(c);
+                    const isOutOfStock = cStock !== null && cStock <= 0;
 
-                  return (
-                    <button
-                      key={`${c.nom}_${c.modeleAssocie || "all"}_${idx}`}
-                      type="button"
-                      onClick={() => {
-                        handleSelectColor(c);
-                        if (!selectedModele && c.modeleAssocie && modelesList.length > 0) {
-                          const linkedModel = modelesList.find((m) => {
-                            const mName = typeof m === "string" ? m : (m.nomComplet || m.nom || m.modele || "");
-                            return mName.trim().toLowerCase() === c.modeleAssocie.trim().toLowerCase();
-                          });
-                          if (linkedModel) setSelectedModele(linkedModel);
-                        }
-                        if (isOutOfStock) {
-                          showToast(`Le coloris "${c.nom}" est actuellement en rupture de stock. Veuillez choisir un autre coloris disponible.`, "warning");
-                        }
-                      }}
-                      title={isOutOfStock ? `${c.nom} (Épuisé)` : (cStock !== null ? `${c.nom} (${cStock} en stock)` : c.nom)}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 8,
-                        padding: c.imageUrl ? "4px 10px 4px 4px" : "6px 12px",
-                        borderRadius: 24,
-                        border: isSelected
-                          ? (isOutOfStock ? "2px solid #EF4444" : "2px solid var(--forest)")
-                          : (isOutOfStock ? "1.5px dashed #CBD5E1" : "1.5px solid var(--line)"),
-                        background: isSelected
-                          ? (isOutOfStock ? "#FEF2F2" : "var(--forest-light)")
-                          : (isOutOfStock ? "#F1F5F9" : "#fff"),
-                        opacity: isOutOfStock ? 0.65 : 1,
-                        cursor: "pointer",
-                        transition: "all 0.15s",
-                        boxShadow: isSelected ? (isOutOfStock ? "0 2px 8px rgba(239, 68, 68, 0.2)" : "0 2px 8px rgba(31, 77, 58, 0.15)") : "none"
-                      }}
-                    >
-                      {c.imageUrl ? (
-                        <img 
-                          src={c.imageUrl} 
-                          alt={c.nom} 
-                          style={{ width: 28, height: 28, borderRadius: "50%", objectFit: "cover", border: "1px solid #E5E7EB", filter: isOutOfStock ? "grayscale(80%)" : "none" }} 
-                        />
-                      ) : (
-                        <span 
-                          style={{ 
-                            width: 20, height: 20, borderRadius: "50%", 
-                            backgroundColor: c.codeHex || "#9CA3AF", 
-                            border: "1.5px solid rgba(0,0,0,0.15)",
-                            display: "inline-flex", alignItems: "center", justifyContent: "center"
-                          }} 
-                        >
-                          {isSelected && <Check size={12} color={c.codeHex && c.codeHex.toLowerCase() === "#ffffff" ? "#000" : "#fff"} strokeWidth={3} />}
+                    return (
+                      <button
+                        key={`${c.nom}_${c.modeleAssocie || "all"}_${idx}`}
+                        type="button"
+                        onClick={() => {
+                          handleSelectColor(c);
+                          if (!selectedModele && c.modeleAssocie && modelesList.length > 0) {
+                            const linkedModel = modelesList.find((m) => {
+                              const mName = typeof m === "string" ? m : (m.nomComplet || m.nom || m.modele || "");
+                              return mName.trim().toLowerCase() === c.modeleAssocie.trim().toLowerCase();
+                            });
+                            if (linkedModel) setSelectedModele(linkedModel);
+                          }
+                          if (isOutOfStock) {
+                            showToast(`Le coloris "${c.nom}" est actuellement en rupture de stock. Veuillez choisir un autre coloris disponible.`, "warning");
+                          }
+                        }}
+                        title={isOutOfStock ? `${c.nom} (Épuisé)` : (cStock !== null ? `${c.nom} (${cStock} en stock)` : c.nom)}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 8,
+                          padding: c.imageUrl ? "4px 10px 4px 4px" : "6px 12px",
+                          borderRadius: 24,
+                          border: isSelected
+                            ? (isOutOfStock ? "2px solid #EF4444" : "2px solid var(--forest)")
+                            : (isOutOfStock ? "1.5px dashed #CBD5E1" : "1.5px solid var(--line)"),
+                          background: isSelected
+                            ? (isOutOfStock ? "#FEF2F2" : "var(--forest-light)")
+                            : (isOutOfStock ? "var(--paper)" : "var(--card)"),
+                          opacity: isOutOfStock ? 0.65 : 1,
+                          cursor: "pointer",
+                          transition: "all 0.15s",
+                          boxShadow: isSelected ? (isOutOfStock ? "0 2px 8px rgba(239, 68, 68, 0.2)" : "0 2px 8px rgba(31, 77, 58, 0.15)") : "none"
+                        }}
+                      >
+                        {c.imageUrl ? (
+                          <img 
+                            src={c.imageUrl} 
+                            alt={c.nom} 
+                            style={{ width: 28, height: 28, borderRadius: "50%", objectFit: "cover", border: "1px solid #E5E7EB", filter: isOutOfStock ? "grayscale(80%)" : "none" }} 
+                          />
+                        ) : (
+                          <span 
+                            style={{ 
+                              width: 20, height: 20, borderRadius: "50%", 
+                              backgroundColor: c.codeHex || "#9CA3AF", 
+                              border: "1.5px solid rgba(0,0,0,0.15)",
+                              display: "inline-flex", alignItems: "center", justifyContent: "center"
+                            }} 
+                          >
+                            {isSelected && <Check size={12} color={c.codeHex && c.codeHex.toLowerCase() === "#ffffff" ? "#000" : "#fff"} strokeWidth={3} />}
+                          </span>
+                        )}
+                        <span style={{ fontSize: 13, fontWeight: isSelected ? 800 : 600, color: isSelected ? (isOutOfStock ? "#B91C1C" : "var(--forest-dark)") : (isOutOfStock ? "#94A3B8" : "var(--ink)"), textDecoration: isOutOfStock ? "line-through" : "none" }}>
+                          {c.nom}
                         </span>
-                      )}
-                      <span style={{ fontSize: 13, fontWeight: isSelected ? 800 : 600, color: isSelected ? (isOutOfStock ? "#B91C1C" : "var(--forest-dark)") : (isOutOfStock ? "#94A3B8" : "var(--ink)"), textDecoration: isOutOfStock ? "line-through" : "none" }}>
-                        {c.nom}
-                      </span>
-                      {!selectedModele && c.modeleAssocie && (
-                        <span style={{ fontSize: 10, fontWeight: 700, color: "#1D4ED8", background: "#EFF6FF", padding: "1px 6px", borderRadius: 8, border: "1px solid #BFDBFE" }}>
-                          {c.modeleAssocie}
-                        </span>
-                      )}
-                      {isOutOfStock ? (
-                        <span style={{ fontSize: 10, fontWeight: 800, color: "#DC2626", background: "#FEE2E2", padding: "1px 6px", borderRadius: 10 }}>
-                          Épuisé
-                        </span>
-                      ) : cStock !== null ? (
-                        <span style={{
-                          fontSize: 10.5,
-                          fontWeight: 700,
-                          color: isSelected ? "var(--forest-dark)" : "#059669",
-                          background: isSelected ? "rgba(255,255,255,0.85)" : "#ECFDF5",
-                          padding: "1px 6px",
-                          borderRadius: 8,
-                          border: isSelected ? "1px solid rgba(0,0,0,0.1)" : "1px solid #A7F3D0"
-                        }}>
-                          {cStock} dispo
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
+                        {!selectedModele && c.modeleAssocie && (
+                          <span style={{ fontSize: 10, fontWeight: 700, color: "#1D4ED8", background: "#EFF6FF", padding: "1px 6px", borderRadius: 8, border: "1px solid #BFDBFE" }}>
+                            {c.modeleAssocie}
+                          </span>
+                        )}
+                        {isOutOfStock ? (
+                          <span style={{ fontSize: 10, fontWeight: 800, color: "#DC2626", background: "#FEE2E2", padding: "1px 6px", borderRadius: 10 }}>
+                            Épuisé
+                          </span>
+                        ) : cStock !== null ? (
+                          <span style={{
+                            fontSize: 10.5, fontWeight: 700,
+                            color: isSelected ? "var(--forest-dark)" : "#059669",
+                            background: isSelected ? "rgba(255,255,255,0.85)" : "#ECFDF5",
+                            padding: "1px 6px", borderRadius: 8,
+                            border: isSelected ? "1px solid rgba(0,0,0,0.1)" : "1px solid #A7F3D0"
+                          }}>
+                            {cStock} dispo
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
               )}
             </div>
           )}
 
-          {/* ── SELECTEUR DE SENTEURS / FRAGRANCES (SOUS LES PHOTOS) ── */}
+          {/* ── SELECTEUR DE SENTEURS / FRAGRANCES (SOUS TITRE + PRIX SUR MOBILE & DESKTOP) ── */}
           {senteursList.length > 0 && (
-            <div style={{ marginTop: 14, padding: "14px 16px", background: "var(--card)", borderRadius: 16, border: "1px solid var(--line)" }}>
+            <div style={{ marginBottom: 16, padding: "13px 15px", background: "var(--card)", borderRadius: 16, border: "1px solid var(--line)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 6 }}>
-                <span style={{ fontSize: 13, fontWeight: 700, color: "var(--ink)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                  {product.typeVarianteNom || "Senteur"} : <strong style={{ color: isSelectedSenteurOutOfStock ? "#DC2626" : "var(--forest)", textTransform: "none", fontSize: 14 }}>{selectedSenteur?.nom || `Choisir un(e) ${product.typeVarianteNom || "senteur"}`}</strong>
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                  {product.typeVarianteNom || "Senteur"} : <strong style={{ color: isSelectedSenteurOutOfStock ? "#DC2626" : "var(--forest)", textTransform: "none", fontSize: 13.5 }}>{selectedSenteur?.nom || `Choisir un(e) ${product.typeVarianteNom || "senteur"}`}</strong>
                 </span>
                 {selectedSenteur && selectedSenteurStock !== null && (
                   <span style={{
@@ -936,7 +1231,7 @@ export default function ProductDetail() {
                 )}
               </div>
 
-              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                 {senteursList.map((s, idx) => {
                   const isSelected = selectedSenteur?.nom === s.nom;
                   const sStock = getVariantStock(s);
@@ -964,7 +1259,7 @@ export default function ProductDetail() {
                           : (isOutOfStock ? "1.5px dashed #CBD5E1" : "1.5px solid var(--line)"),
                         background: isSelected
                           ? (isOutOfStock ? "#FEF2F2" : "var(--forest-light)")
-                          : (isOutOfStock ? "#F1F5F9" : "#fff"),
+                          : (isOutOfStock ? "var(--paper)" : "var(--card)"),
                         opacity: isOutOfStock ? 0.65 : 1,
                         cursor: "pointer",
                         transition: "all 0.15s",
@@ -987,12 +1282,10 @@ export default function ProductDetail() {
                         </span>
                       ) : sStock !== null ? (
                         <span style={{
-                          fontSize: 10.5,
-                          fontWeight: 700,
+                          fontSize: 10.5, fontWeight: 700,
                           color: isSelected ? "var(--forest-dark)" : "#059669",
                           background: isSelected ? "rgba(255,255,255,0.85)" : "#ECFDF5",
-                          padding: "1px 6px",
-                          borderRadius: 8,
+                          padding: "1px 6px", borderRadius: 8,
                           border: isSelected ? "1px solid rgba(0,0,0,0.1)" : "1px solid #A7F3D0"
                         }}>
                           {sStock} dispo
@@ -1002,229 +1295,6 @@ export default function ProductDetail() {
                   );
                 })}
               </div>
-            </div>
-          )}
-        </div>
-
-        {/* INFOS PRODUIT */}
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
-            <span style={{ color: "var(--sage)", fontSize: 13, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em" }}>
-              {product.Category?.nom || "Accessoires Téléphonie"}
-            </span>
-
-            {(product.marque?.nom || product.Marque?.nom) && (
-              <span style={{ 
-                display: "inline-flex", alignItems: "center", gap: 6,
-                background: "#EFF6FF", color: "#1D4ED8", 
-                padding: "3px 12px", borderRadius: 12, fontSize: 12.5, fontWeight: 800,
-                border: "1px solid #BFDBFE"
-              }}>
-                {(product.marque?.logoUrl || product.Marque?.logoUrl) && (
-                  <img src={product.marque?.logoUrl || product.Marque?.logoUrl} alt="" style={{ width: 16, height: 16, objectFit: "contain" }} />
-                )}
-                Marque officielle : {product.marque?.nom || product.Marque?.nom}
-              </span>
-            )}
-
-            <span style={{ 
-              display: "inline-flex", alignItems: "center", gap: 5,
-              background: "#F0FDF4", color: "#166534", border: "1.5px solid #BBF7D0",
-              padding: "3px 12px", borderRadius: 12, fontSize: 12, fontWeight: 800 
-            }}>
-              Garantie 100% Neuf & Testé
-            </span>
-          </div>
-
-          <h1 style={{ fontSize: 30, margin: "0 0 8px", color: "var(--forest-dark)", display: "flex", alignItems: "center", gap: 12, lineHeight: 1.25 }}>
-            {product.nom}
-            <button onClick={toggleFavorite} title={isFavorite ? "Retirer des favoris" : "Ajouter aux favoris"} style={{ background: "none", border: "none", cursor: "pointer", display: "flex", alignItems: "center", padding: 0 }}>
-              <Heart size={26} color={isFavorite ? "#B4483A" : "var(--muted)"} fill={isFavorite ? "#B4483A" : "none"} />
-            </button>
-          </h1>
-
-          {/* ICÔNE DE PARTAGE SEULE JUSTE EN BAS DU FAVORI */}
-          <div style={{ marginBottom: 14, display: "flex", alignItems: "center" }}>
-            <button
-              type="button"
-              className="bs-detail-share-icon-inline"
-              onClick={handleQuickShareClick}
-              title="Partager ce produit"
-              aria-label="Partager ce produit"
-            >
-              <Share2 size={18} />
-            </button>
-          </div>
-
-          <div className="bs-rating" style={{ marginBottom: 16 }}>
-            <Stars note={noteMoyenne} size={18} /> 
-            <span style={{ fontWeight: 600, color: "var(--ink)", fontSize: 16 }}>{noteMoyenne.toFixed(1)}</span>
-            <span style={{ fontSize: 14 }}>· {product.avis?.length || 0} avis client(s)</span>
-          </div>
-
-          {/* STOCK BADGES DYNAMIQUES PAR VARIANTE */}
-          {(product.stock <= 0 || (isVariantSpecific && displayStock <= 0) || isAnySelectedVariantOutOfStock) ? (
-            <div style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 8,
-              padding: "7px 16px",
-              borderRadius: 20,
-              fontSize: 13,
-              fontWeight: 700,
-              marginBottom: 16,
-              background: "#FEE2E2",
-              color: "#DC2626",
-              border: "1.5px solid #FCA5A5"
-            }}>
-              <AlertTriangle size={16} />
-              <span>
-                Rupture de stock
-                {activeVariantLabel ? ` · ${activeVariantLabel} épuisé(e)` : ""}
-              </span>
-            </div>
-          ) : isMaxStockReached ? (
-            <div style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "7px 16px",
-              borderRadius: 20,
-              fontSize: 13,
-              fontWeight: 700,
-              marginBottom: 16,
-              background: "#FEF3C7",
-              color: "#B45309",
-              border: "1px solid #F59E0B"
-            }}>
-              <AlertTriangle size={15} />
-              <span>
-                Stock maximal dans votre panier ({variantInCart}/{displayStock} restants
-                {activeVariantLabel ? ` pour ${activeVariantLabel}` : ""})
-              </span>
-            </div>
-          ) : (
-            <div style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 8,
-              padding: "7px 16px",
-              borderRadius: 20,
-              fontSize: 13,
-              fontWeight: 700,
-              marginBottom: 16,
-              background: "rgba(31, 77, 58, 0.08)",
-              color: "var(--forest)",
-              border: "1px solid rgba(31, 77, 58, 0.2)"
-            }}>
-              <span style={{
-                width: 8,
-                height: 8,
-                borderRadius: "50%",
-                background: "#059669",
-                display: "inline-block",
-                boxShadow: "0 0 0 3px rgba(5, 150, 105, 0.2)"
-              }} />
-              <span>
-                En stock : <strong style={{ color: "var(--forest-dark)", fontSize: 14 }}>{displayStock} {product.unite || "pièce(s)"} restante(s)</strong>
-                {activeVariantLabel ? (
-                  <span style={{ marginLeft: 6, color: "var(--forest-dark)", fontWeight: 700 }}>
-                    ({activeVariantLabel})
-                  </span>
-                ) : null}
-                {variantInCart > 0 ? (
-                  <span style={{ marginLeft: 6, color: "var(--ink)", fontWeight: 600 }}>
-                    · {variantInCart} déjà au panier
-                  </span>
-                ) : null}
-              </span>
-            </div>
-          )}
-
-          {/* PRIX DYNAMIQUE (DÉTAIL & GROS) */}
-          <div className="bs-price-row" style={{ fontSize: 24, marginBottom: pricing.hasWholesale ? 10 : 18 }}>
-            {pricing.isWholesaleActive ? (
-              <>
-                <span className="bs-price barre" style={{ fontSize: 20, color: "var(--muted)", textDecoration: "line-through" }}>
-                  {fcfa(pricing.retailEffective, activeCurrency)}
-                </span>
-                <span className="bs-price" style={{ fontSize: 32, color: "#6D28D9", fontWeight: 900 }}>
-                  {fcfa(currentPrice, activeCurrency)}
-                </span>
-                <span style={{
-                  fontSize: 12, fontWeight: 800, padding: "3px 10px", borderRadius: 999,
-                  background: "#F5F3FF", color: "#6D28D9", border: "1px solid #DDD6FE"
-                }}>
-                  Tarif Gros activé
-                </span>
-              </>
-            ) : promoBase && !isCustomVariantPrice ? (
-              <>
-                <span className="bs-price barre" style={{ fontSize: 20, color: "var(--muted)", textDecoration: "line-through" }}>
-                  {fcfa(regularBase, activeCurrency)}
-                </span>
-                <span className="bs-price" style={{ fontSize: 32, color: "#B4483A", fontWeight: 900 }}>
-                  {fcfa(currentPrice, activeCurrency)}
-                </span>
-              </>
-            ) : (
-              <span className="bs-price" style={{ fontSize: 32, fontWeight: 900, color: "var(--forest-dark)" }}>
-                {fcfa(currentPrice, activeCurrency)}
-              </span>
-            )}
-            {product.unite && (
-              <span style={{ color: "var(--muted)", fontSize: 15, fontWeight: 600 }}>
-                / {product.unite}
-              </span>
-            )}
-          </div>
-
-          {/* ENCART TARIF EN GROS (AFFICHÉ UNIQUEMENT SI CONFIGURÉ) */}
-          {pricing.hasWholesale && (
-            <div style={{
-              marginBottom: 18,
-              padding: "12px 16px",
-              borderRadius: 14,
-              background: pricing.isWholesaleActive ? "#F5F3FF" : "var(--paper)",
-              border: pricing.isWholesaleActive ? "1.5px solid #8B5CF6" : "1px solid var(--line)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              flexWrap: "wrap",
-              gap: 10
-            }}>
-              <div>
-                <div style={{ fontSize: 13.5, fontWeight: 800, color: pricing.isWholesaleActive ? "#5B21B6" : "var(--ink)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                  <Tag size={15} color="#7C3AED" />
-                  <span>
-                    Prix en gros dès {pricing.wholesaleMinQty} {product.unite || "pièces"} :{" "}
-                    <strong style={{ color: "#6D28D9" }}>{fcfa(pricing.wholesaleEffective, activeCurrency)}</strong>
-                    {pricing.wholesalePromo && (
-                      <span style={{ marginLeft: 6, textDecoration: "line-through", color: "var(--muted)", fontWeight: 600, fontSize: 12.5 }}>
-                        {fcfa(pricing.wholesaleRegular, activeCurrency)}
-                      </span>
-                    )}
-                  </span>
-                </div>
-                <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 3 }}>
-                  {pricing.isWholesaleActive
-                    ? `Total pour ${quantity} ${product.unite || "pièces"} : ${fcfa(currentPrice * quantity, activeCurrency)}`
-                    : `Ajoutez ${Math.max(1, pricing.wholesaleMinQty - quantity)} ${product.unite || "pièce(s)"} de plus pour bénéficier du prix en gros (Total actuel : ${fcfa(currentPrice * quantity, activeCurrency)}).`}
-                </div>
-              </div>
-              {!pricing.isWholesaleActive && (Number(product.stock ?? 0) >= pricing.wholesaleMinQty) && (
-                <button
-                  type="button"
-                  onClick={() => setQuantity(pricing.wholesaleMinQty)}
-                  style={{
-                    padding: "6px 12px", borderRadius: 10, border: "1px solid #C4B5FD",
-                    background: "#FFFFFF", color: "#6D28D9", fontWeight: 800, fontSize: 12,
-                    cursor: "pointer"
-                  }}
-                >
-                  Passer à {pricing.wholesaleMinQty}
-                </button>
-              )}
             </div>
           )}
 
@@ -1388,7 +1458,12 @@ export default function ProductDetail() {
             </div>
           )}
 
-          <p style={{ color: "var(--muted)", fontSize: 15, maxWidth: 520, lineHeight: 1.6, marginBottom: 24 }}>
+          {/* BOUTON AJOUTER AU PANIER INLINE (DESKTOP) */}
+          <div ref={inlineBuyRef} className="bs-pdp-inline-buy">
+            {renderPurchaseControls(false)}
+          </div>
+
+          <p style={{ color: "var(--muted)", fontSize: 15, maxWidth: 560, lineHeight: 1.65, marginBottom: 28, textWrap: "pretty" }}>
             {product.description || (displayStock > 0 ? `Produit de qualité supérieure disponible en stock (${displayStock} ${product.unite}).` : "Rupture de stock temporaire.")}
           </p>
 
@@ -1399,7 +1474,7 @@ export default function ProductDetail() {
               border: "1.5px solid #F87171",
               borderRadius: 14,
               padding: "12px 16px",
-              marginBottom: 20,
+              marginBottom: 24,
               display: "flex",
               alignItems: "flex-start",
               gap: 12,
@@ -1420,69 +1495,6 @@ export default function ProductDetail() {
               </div>
             </div>
           )}
-
-          <div style={{ display: "flex", gap: 16, alignItems: "center", marginBottom: 40 }}>
-            <div style={{ display: "flex", alignItems: "center", border: "1px solid var(--line)", borderRadius: 30, overflow: "hidden", height: 48, opacity: isMaxStockReached || product.stock === 0 || isAnySelectedVariantOutOfStock ? 0.6 : 1 }}>
-              <button onClick={decrementQty} disabled={quantity <= 1 || isAnySelectedVariantOutOfStock} style={{ width: 44, height: "100%", background: "var(--paper)", border: "none", cursor: quantity <= 1 || isAnySelectedVariantOutOfStock ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                <Minus size={18} color="var(--ink)" />
-              </button>
-              <input
-                type="number"
-                min="1"
-                max={stockDisponible}
-                value={quantity}
-                disabled={isAnySelectedVariantOutOfStock}
-                onChange={(e) => {
-                  const val = parseInt(e.target.value, 10);
-                  if (isNaN(val) || val < 1) {
-                    setQuantity(1);
-                  } else if (val > stockDisponible) {
-                    setQuantity(stockDisponible);
-                    showToast(`Quantité ajustée au stock disponible (${stockDisponible}).`, "warning");
-                  } else {
-                    setQuantity(val);
-                  }
-                }}
-                style={{
-                  width: 54, textAlign: "center", fontWeight: 700, fontSize: 16,
-                  border: "none", background: "transparent", color: "var(--ink)", outline: "none",
-                  MozAppearance: "textfield"
-                }}
-              />
-              <button onClick={incrementQty} disabled={quantity >= stockDisponible || isAnySelectedVariantOutOfStock} style={{ width: 44, height: "100%", background: "var(--paper)", border: "none", cursor: quantity >= stockDisponible || isAnySelectedVariantOutOfStock ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                <Plus size={18} color="var(--ink)" />
-              </button>
-            </div>
-
-            <button 
-              className="bs-btn-primary" 
-              disabled={product.stock <= 0 || isAnySelectedVariantOutOfStock}
-              style={{ 
-                flex: 1, 
-                height: 48, 
-                padding: "0 20px", 
-                display: "flex", 
-                alignItems: "center", 
-                justifyContent: "center", 
-                gap: 8, 
-                fontSize: 16,
-                background: (product.stock <= 0 || isAnySelectedVariantOutOfStock) ? "var(--line)" : isMaxStockReached ? "#D97706" : undefined,
-                color: (product.stock <= 0 || isAnySelectedVariantOutOfStock) ? "var(--muted)" : undefined,
-                cursor: (product.stock <= 0 || isAnySelectedVariantOutOfStock) ? "not-allowed" : "pointer"
-              }} 
-              onClick={handleAddToCart}
-            >
-              {added ? (
-                <><CheckCircle size={20} /> Ajouté au panier !</>
-              ) : isAnySelectedVariantOutOfStock ? (
-                <><AlertTriangle size={20} /> Variante épuisée (Choisir une autre)</>
-              ) : isMaxStockReached ? (
-                <><AlertTriangle size={20} /> Stock max en panier ({totalInCart}/{product.stock})</>
-              ) : (
-                <><ShoppingBag size={20} /> Ajouter au panier</>
-              )}
-            </button>
-          </div>
 
           {/* AVIS CLIENTS */}
           <div className="bs-reviews">
@@ -1648,6 +1660,26 @@ export default function ProductDetail() {
           </div>
         </div>
       )}
+
+      {/* BARRE D'ACHAT PERSISTANTE TOUJOURS VISIBLE AU SCROLL (MOBILE + DESKTOP) */}
+      <div className={`bs-pdp-sticky-bar ${showDesktopStickyBar ? "is-desktop-visible" : ""}`}>
+        <div className="bs-pdp-sticky-inner">
+          <div className="bs-pdp-sticky-product">
+            <img src={images[selectedImgIndex] || images[0]} alt={product.nom} className="bs-pdp-sticky-thumb" />
+            <div className="bs-pdp-sticky-meta">
+              <div className="bs-pdp-sticky-name">{product.nom}</div>
+              <div className="bs-pdp-sticky-price">
+                <span>{fcfa(currentPrice * quantity, activeCurrency)}</span>
+                {activeVariantLabel ? <small> · {activeVariantLabel}</small> : null}
+              </div>
+            </div>
+          </div>
+
+          <div className="bs-pdp-sticky-controls">
+            {renderPurchaseControls(true)}
+          </div>
+        </div>
+      </div>
 
       {/* MODAL VOIR TOUT : DERNIERS PRODUITS VUS + SUPPRIMER TOUT */}
       {showAllRecentModal && (
