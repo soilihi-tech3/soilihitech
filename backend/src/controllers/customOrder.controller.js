@@ -31,15 +31,19 @@ async function createCustomRequest(req, res) {
       photos
     } = req.body;
 
-    if (!nomClient || !telephoneClient || !modeleAppareil) {
+    if (!nomClient || !telephoneClient) {
       return res.status(400).json({ 
-        message: "Veuillez renseigner votre nom, numéro de téléphone et le modèle d'appareil." 
+        message: "Veuillez renseigner votre nom et votre numéro de téléphone." 
       });
     }
 
+    const resolvedModele = (modeleAppareil && String(modeleAppareil).trim())
+      ? String(modeleAppareil).trim()
+      : "Demande multi-articles";
+
     const parsedArticles = Array.isArray(articles) && articles.length > 0
       ? articles.filter(a => a && a.nom && a.nom.trim().length > 0)
-      : [{ nom: "Accessoire demandé", quantite: 1 }];
+      : [{ nom: "Article demandé", quantite: 1 }];
 
     let finalPhotoUrl = null;
     if (Array.isArray(photos) && photos.length > 0) {
@@ -58,7 +62,7 @@ async function createCustomRequest(req, res) {
       nomClient: nomClient.trim(),
       telephoneClient: telephoneClient.trim(),
       emailClient: emailClient ? emailClient.trim() : null,
-      modeleAppareil: modeleAppareil.trim(),
+      modeleAppareil: resolvedModele,
       articles: parsedArticles,
       description: description ? description.trim() : null,
       photoUrl: finalPhotoUrl,

@@ -141,20 +141,7 @@ export default function NotificationMenu() {
 
       {/* DROPDOWN MENU */}
       {open && (
-        <div
-          style={{
-            position: "absolute",
-            right: 0,
-            top: "calc(100% + 10px)",
-            width: 340,
-            background: "#fff",
-            borderRadius: 16,
-            boxShadow: "0 10px 36px rgba(22,52,36,0.18)",
-            border: "1px solid var(--line)",
-            zIndex: 1000,
-            overflow: "hidden"
-          }}
-        >
+        <div className="bs-notif-dropdown">
           {/* HEADER */}
           <div
             style={{
@@ -163,7 +150,8 @@ export default function NotificationMenu() {
               borderBottom: "1px solid var(--line)",
               display: "flex",
               alignItems: "center",
-              justifyContent: "space-between"
+              justifyContent: "space-between",
+              gap: 8
             }}
           >
             <div style={{ fontWeight: 700, fontSize: 14, color: "var(--forest-dark)" }}>
@@ -181,7 +169,8 @@ export default function NotificationMenu() {
                   cursor: "pointer",
                   display: "flex",
                   alignItems: "center",
-                  gap: 4
+                  gap: 4,
+                  flexShrink: 0
                 }}
               >
                 <Check size={14} /> Tout lire

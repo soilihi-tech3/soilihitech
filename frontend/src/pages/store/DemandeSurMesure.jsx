@@ -128,14 +128,10 @@ export default function DemandeSurMesure() {
       toast.error("Veuillez renseigner votre numéro de téléphone (WhatsApp).");
       return;
     }
-    if (!modeleAppareil.trim()) {
-      toast.error("Veuillez indiquer le modèle de votre téléphone ou appareil.");
-      return;
-    }
 
     const validArticles = articles.filter(a => a.nom.trim().length > 0);
     if (validArticles.length === 0) {
-      toast.error("Veuillez préciser au moins un article ou accessoire souhaité.");
+      toast.error("Veuillez préciser au moins un article souhaité.");
       return;
     }
 
@@ -145,7 +141,7 @@ export default function DemandeSurMesure() {
         nomClient,
         telephoneClient,
         emailClient,
-        modeleAppareil,
+        modeleAppareil: modeleAppareil.trim() || "Demande multi-articles",
         articles: validArticles,
         description,
         photos,
@@ -174,7 +170,8 @@ export default function DemandeSurMesure() {
       .join("\n");
 
     const storeName = boutique?.nom || "la boutique";
-    const message = `Bonjour ${storeName},\n\nJe viens de créer une demande de commande sur-mesure sur le site.\n\n*Réf Dossier :* ${code}\n*Client :* ${nomClient} (${telephoneClient})\n*Appareil :* ${reqModele}\n\n*Articles demandés :*\n${articlesText}\n\n${description ? `*Détails :* ${description}\n` : ""}\nMerci de me communiquer votre chiffrage et disponibilité.`;
+    const precisionLine = reqModele && reqModele !== "Demande multi-articles" ? `*Marque / Précision :* ${reqModele}\n` : "";
+    const message = `Bonjour ${storeName},\n\nJe viens de créer une demande de commande sur-mesure sur le site.\n\n*Réf Dossier :* ${code}\n*Client :* ${nomClient} (${telephoneClient})\n${precisionLine}\n*Articles demandés :*\n${articlesText}\n\n${description ? `*Détails :* ${description}\n` : ""}\nMerci de me communiquer votre chiffrage et disponibilité.`;
 
     const url = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
     window.open(url, "_blank");
@@ -195,13 +192,13 @@ export default function DemandeSurMesure() {
           fontSize: "clamp(24px, 4vw, 34px)", fontWeight: 900,
           color: "var(--ink)", margin: "14px 0 8px", letterSpacing: "-0.5px"
         }}>
-          Trouvez l'accessoire idéal pour votre smartphone
+          Commandez n'importe quel article sur mesure
         </h1>
         <p style={{
           fontSize: "clamp(14px, 2vw, 16px)", color: "var(--muted)",
-          maxWidth: 640, margin: "0 auto", lineHeight: 1.6
+          maxWidth: 660, margin: "0 auto", lineHeight: 1.6
         }}>
-          Un chargeur spécifique, une glace incassable rare, une coque ou un câble introuvable ? Listez vos articles, notre équipe recherche et chiffre votre commande directement.
+          Parfum, sac à main, cosmétique, vêtement, montre, électronique ou accessoire téléphone introuvable ? Listez ce que vous souhaitez, notre équipe vous le trouve et vous propose un devis rapide.
         </p>
       </div>
 
@@ -338,7 +335,7 @@ export default function DemandeSurMesure() {
             </div>
           </div>
 
-          {/* SECTION 2 : VOTRE APPAREIL */}
+          {/* SECTION 2 : MARQUE / CATÉGORIE / MODÈLE (FACULTATIF) */}
           <div style={{ marginBottom: 30 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14, borderBottom: "1px solid var(--line)", paddingBottom: 10 }}>
               <span style={{
@@ -347,25 +344,24 @@ export default function DemandeSurMesure() {
                 fontWeight: 800, fontSize: 14
               }}>2</span>
               <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: "var(--ink)" }}>
-                Votre Smartphone ou Appareil
+                Marque, Style ou Appareil (Facultatif)
               </h3>
             </div>
 
             <div className="bs-input-group">
               <label style={{ fontSize: 13, fontWeight: 700, color: "var(--ink)" }}>
-                Marque et Modèle précis *
+                Marque, modèle ou précision générale
               </label>
               <div style={{ position: "relative" }}>
                 <input
                   type="text"
                   className="bs-input"
-                  required
                   style={{ paddingLeft: 40 }}
-                  placeholder="Ex: iPhone 15 Pro Max, Tecno Camon 30, Samsung S24 Ultra, Infinix Hot 40..."
+                  placeholder="Ex: Parfum Lattafa, Sac à main cuir, iPhone 15 Pro Max, Montre, Cosmétique..."
                   value={modeleAppareil}
                   onChange={(e) => setModeleAppareil(e.target.value)}
                 />
-                <Smartphone size={18} color="var(--muted)" style={{ position: "absolute", left: 14, top: 13 }} />
+                <Sparkles size={18} color="var(--muted)" style={{ position: "absolute", left: 14, top: 13 }} />
               </div>
             </div>
           </div>
@@ -416,7 +412,7 @@ export default function DemandeSurMesure() {
                     <input
                       type="text"
                       className="bs-input"
-                      placeholder="Ex: Chargeur 25W Type-C, Glace incassable, Coque silicone..."
+                      placeholder="Ex: Parfum Khamrah 100ml, Sac bandoulière noir, Chargeur 25W, Crème visage..."
                       required
                       value={art.nom}
                       onChange={(e) => updateArticle(art.id, "nom", e.target.value)}
@@ -483,12 +479,12 @@ export default function DemandeSurMesure() {
 
             <div className="bs-input-group" style={{ marginBottom: 18 }}>
               <label style={{ fontSize: 13, fontWeight: 700, color: "var(--ink)" }}>
-                Détails spécifiques (Couleur souhaitée, port de charge, référence...)
+                Détails spécifiques (Couleur, taille, senteur, capacité, référence...)
               </label>
               <textarea
                 className="bs-input"
                 style={{ minHeight: 85, resize: "vertical", lineHeight: 1.5 }}
-                placeholder="Ex: Je souhaite une coque de couleur noire mate avec protection d'appareil photo, et un câble tressé de 2 mètres..."
+                placeholder="Ex: Je souhaite un sac en cuir marron taille moyenne, un parfum boisé 100ml ou une coque noire mate..."
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
               />
@@ -498,7 +494,7 @@ export default function DemandeSurMesure() {
             <div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 8 }}>
                 <label style={{ fontSize: 13, fontWeight: 700, color: "var(--ink)" }}>
-                  Photos de vos accessoires ou appareil
+                  Photos des articles souhaités
                 </label>
                 <span style={{ fontSize: 11.5, color: "var(--muted)" }}>
                   Facultatif · Jusqu'à {articles.length} photo{articles.length > 1 ? "s" : ""} (1 par article)

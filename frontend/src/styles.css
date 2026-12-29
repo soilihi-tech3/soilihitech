@@ -3343,6 +3343,33 @@ html[data-theme="dark"] .bs-detail-share-icon-inline:hover {
   }
 }
 
+/* ── NOTIFICATION DROPDOWN (RESPONSIVE MOBILE & DESKTOP) ── */
+.bs-notif-dropdown {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  width: 350px;
+  max-width: calc(100vw - 24px);
+  background: var(--card, #FFFFFF);
+  color: var(--ink, #0F172A);
+  border-radius: 16px;
+  box-shadow: 0 12px 38px rgba(15, 23, 42, 0.22);
+  border: 1px solid var(--line, #E2E8F0);
+  z-index: 9999;
+  overflow: hidden;
+}
+
+@media (max-width: 768px) {
+  .bs-notif-dropdown {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    top: calc(max(12px, env(safe-area-inset-top)) + 54px);
+    width: auto;
+    max-width: none;
+  }
+}
+
 .bs-mobile-search-item {
   display: flex;
   align-items: center;
