@@ -70,13 +70,13 @@ export default function Catalogue() {
     try {
       const activeUrl = window.location.pathname + window.location.search;
       sessionStorage.setItem("last_catalogue_url", activeUrl);
-    } catch (e) {}
+    } catch (e) { }
   }, [categoryId, famille, search, marqueId, onlyFavoris]);
 
   useEffect(() => {
-    api.get(`/store/${SLUG}/marques`).then((res) => setMarques(res.data || [])).catch(() => {});
+    api.get(`/store/${SLUG}/marques`).then((res) => setMarques(res.data || [])).catch(() => { });
     // Load general products for intelligent fallback recommendations
-    api.get(`/store/${SLUG}/products`).then((res) => setAllFallbackProducts(res.data || [])).catch(() => {});
+    api.get(`/store/${SLUG}/products`).then((res) => setAllFallbackProducts(res.data || [])).catch(() => { });
   }, []);
 
   // User-scoped favorites sync
@@ -103,8 +103,8 @@ export default function Catalogue() {
     api.get(`/store/${SLUG}/categories`).then((res) => {
       setData(key, res.data, 300000);
       setCategories(res.data);
-      try { localStorage.setItem(`cached_categories_${SLUG}`, JSON.stringify(res.data)); } catch(e) {}
-    }).catch(() => {});
+      try { localStorage.setItem(`cached_categories_${SLUG}`, JSON.stringify(res.data)); } catch (e) { }
+    }).catch(() => { });
   }
 
   function loadProducts(force = false) {
@@ -125,14 +125,14 @@ export default function Catalogue() {
     if (categoryId) query.categoryId = categoryId;
     if (famille) query.famille = famille;
     if (marqueId) query.marqueId = marqueId;
-    
+
     api.get(`/store/${SLUG}/products`, { params: query })
       .then((res) => {
         const list = Array.isArray(res.data) ? res.data : (res.data?.items || []);
         setData(ck, list, 120000);
         setProducts(list);
         if (!categoryId && !famille && !marqueId) {
-          try { localStorage.setItem(`cached_products_${SLUG}`, JSON.stringify(list)); } catch(e) {}
+          try { localStorage.setItem(`cached_products_${SLUG}`, JSON.stringify(list)); } catch (e) { }
           setAllFallbackProducts(list);
         }
         setLoading(false);
@@ -276,50 +276,60 @@ export default function Catalogue() {
     return marques.filter(m => allMarqueIds.has(String(m.id)));
   }, [categoryId, products, allFallbackProducts, marques]);
 
-  // Sous-catégories dynamiques pour la catégorie active ou catalogue général
+  // Sous-catégories dynamiques pour la catégorie active ou tout le catalogue
   const availableSubcategories = useMemo(() => {
     const map = new Map();
+    const targetCategories = categoryId
+      ? categories.filter(c => String(c.id) === String(categoryId))
+      : categories;
 
-    // 1. Si une catégorie est sélectionnée, inclure ses sous-catégories déclarées
-    if (categoryId) {
-      const activeCat = categories.find(c => String(c.id) === String(categoryId));
-      if (activeCat?.sousCategories && Array.isArray(activeCat.sousCategories)) {
-        activeCat.sousCategories.forEach(s => {
+    // 1. Toujours charger d'abord les sous-catégories officielles et leurs vraies images (même en mode "Tout le catalogue")
+    targetCategories.forEach(cat => {
+      if (cat?.sousCategories && Array.isArray(cat.sousCategories)) {
+        cat.sousCategories.forEach(s => {
           if (s.nom) {
             const clean = s.nom.trim();
-            map.set(clean.toLowerCase(), {
-              nom: clean,
-              count: 0,
-              imageUrl: s.imageUrl || activeCat.imageUrl || null
+            const key = stripAccents(clean);
+            if (!key) return;
+            const prev = map.get(key);
+            map.set(key, {
+              nom: prev?.nom || clean,
+              count: prev?.count || 0,
+              imageUrl: prev?.ownImageUrl || s.imageUrl || prev?.imageUrl || cat.imageUrl || null,
+              ownImageUrl: prev?.ownImageUrl || s.imageUrl || null
             });
           }
         });
       }
-    }
+    });
 
-    // 2. Découvrir et compter depuis les produits de la catégorie active
+    // 2. Découvrir et compter depuis les produits sans écraser les images officielles des sous-catégories
+    const sourcePool = (allFallbackProducts && allFallbackProducts.length > 0) ? allFallbackProducts : products;
     const pool = categoryId
-      ? allFallbackProducts.filter(p => String(p.categoryId) === String(categoryId))
-      : allFallbackProducts;
+      ? sourcePool.filter(p => String(p.categoryId) === String(categoryId))
+      : sourcePool;
 
     pool.forEach(p => {
       const fam = p.famille;
       if (fam && typeof fam === "string") {
         const clean = fam.trim();
         if (clean && !clean.toLowerCase().startsWith("section")) {
-          const key = clean.toLowerCase();
+          const key = stripAccents(clean);
+          if (!key) return;
           const existing = map.get(key);
+          const prodCat = categories.find(c => String(c.id) === String(p.categoryId));
           map.set(key, {
             nom: existing?.nom || clean,
             count: (existing?.count || 0) + 1,
-            imageUrl: existing?.imageUrl || p.imageUrl || null
+            imageUrl: existing?.ownImageUrl || existing?.imageUrl || p.imageUrl || prodCat?.imageUrl || null,
+            ownImageUrl: existing?.ownImageUrl || null
           });
         }
       }
     });
 
     return Array.from(map.values());
-  }, [categoryId, allFallbackProducts, categories]);
+  }, [categoryId, allFallbackProducts, products, categories]);
 
   function handleSearchSubmit(e) {
     e.preventDefault();
@@ -458,7 +468,7 @@ export default function Catalogue() {
         }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
             <span style={{ fontSize: 13, fontWeight: 800, color: "var(--forest-dark)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-              {categoryId ? "Sous-catégories disponibles :" : "Familles d'accessoires :"}
+              {categoryId ? "Sous-catégories disponibles :" : "Sous-catégories :"}
             </span>
             {famille && (
               <button
@@ -671,10 +681,10 @@ export default function Catalogue() {
             {onlyFavoris
               ? `Mes accessoires favoris (${displayedProducts.length})`
               : search
-              ? `Résultats pour « ${search} » (${displayedProducts.length})`
-              : famille
-              ? `${famille} (${displayedProducts.length})`
-              : `Il y a ${displayedProducts.length} article(s) disponible(s)`}
+                ? `Résultats pour « ${search} » (${displayedProducts.length})`
+                : famille
+                  ? `${famille} (${displayedProducts.length})`
+                  : `${displayedProducts.length} article(s) disponible(s)`}
           </h2>
         )}
 
