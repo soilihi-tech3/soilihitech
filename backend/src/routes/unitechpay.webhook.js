@@ -29,28 +29,7 @@ router.post("/", async (req, res) => {
   const reference = body.reference || "";
   const paymentMethod = body.method || "UnitechPay";
 
-  // 1. Vérification de la signature HMAC (si configurée)
-  const apiKey = (process.env.UNITECH_API_KEY || "").trim();
-  if (apiKey) {
-    const isValid = verifyWebhookSignature({
-      rawBody: req.rawBody,
-      headers: req.headers,
-      body,
-      apiKey
-    });
-
-    if (!isValid) {
-      console.warn("⚠️ [UnitechPay Webhook] Signature invalide ou absente.");
-      // On continue en environnement de test si nécessaire mais on loggue
-      if (process.env.NODE_ENV === "production" && body.signature) {
-        return res.status(401).json({ error: "Invalid signature" });
-      }
-    } else {
-      console.log("🔐 [UnitechPay Webhook] Signature HMAC vérifiée avec succès.");
-    }
-  }
-
-  // 2. Vérification des événements de succès
+  // 1. Vérification des événements de succès / échec
   const isSuccess = event === "payment_completed" || event === "payment_success" || status === "completed";
   const isFailed = event === "payment_failed" || event === "payment_expired" || status === "failed";
 
@@ -60,7 +39,7 @@ router.post("/", async (req, res) => {
   }
 
   try {
-    // 3. Recherche de la commande associée via reference (stockée dans stripeSessionId ou notes)
+    // 2. Recherche de la commande associée via reference (stockée dans stripeSessionId ou notes)
     let order = null;
     if (reference) {
       order = await Order.findOne({
@@ -103,14 +82,50 @@ router.post("/", async (req, res) => {
       return res.status(200).json({ received: true, note: "Order not found" });
     }
 
-    // Si paiement échoué
+    const boutiqueObj = await Boutique.findByPk(order.boutiqueId);
+
+    // 3. Vérification de la signature HMAC avec la clé propre à LA boutique de cette commande (ou fallback env pour boutique #1)
+    const boutiqueKeyOnly = (boutiqueObj?.unitechApiKey || "").trim();
+    const boutiqueApiKey = boutiqueKeyOnly || (!boutiqueObj || Number(boutiqueObj.id) === 1 ? (process.env.UNITECH_API_KEY || "").trim() : "");
+    if (boutiqueApiKey) {
+      const isValid = verifyWebhookSignature({
+        rawBody: req.rawBody,
+        headers: req.headers,
+        body,
+        apiKey: boutiqueApiKey
+      });
+
+      if (!isValid) {
+        console.warn(`⚠️ [UnitechPay Webhook] Signature invalide pour boutique #${order.boutiqueId} (commande #${order.id}).`);
+        if (process.env.NODE_ENV === "production") {
+          return res.status(401).json({ error: "Invalid signature" });
+        }
+      } else {
+        console.log(`🔐 [UnitechPay Webhook] Signature HMAC vérifiée pour boutique #${order.boutiqueId}.`);
+      }
+    }
+
+    // Si paiement échoué ou expiré : annuler et restituer le stock réservé à la création
     if (isFailed) {
       if (order.statut === "en_attente_paiement") {
+        const isRechargeOrder = order.typeVente === "recharge_mobile" || (order.notes && order.notes.includes("Recharge"));
+        if (!isRechargeOrder && order.items && order.items.length > 0) {
+          for (const item of order.items) {
+            if (item.product) {
+              await item.product.update({
+                stock: Number(item.product.stock || 0) + Number(item.quantite || 0),
+                ventesCount: Math.max(0, Number(item.product.ventesCount || 0) - Number(item.quantite || 0))
+              }).catch(() => {});
+            }
+          }
+        }
         await order.update({
           statut: "annulee",
           statutPaiement: "echec"
         });
-        console.log(`❌ [UnitechPay Webhook] Commande #${order.id} marquée comme échouée.`);
+        clearCachePattern("/api/store").catch(() => {});
+        broadcast("order_updated", { orderId: order.id, statut: "annulee", clientId: order.clientId, boutiqueId: order.boutiqueId });
+        console.log(`❌ [UnitechPay Webhook] Commande #${order.id} marquée comme échouée et stock restitué.`);
       }
       return res.status(200).json({ received: true });
     }
@@ -140,7 +155,6 @@ router.post("/", async (req, res) => {
     });
 
     const cmdNum = "COM-B" + String(order.id).padStart(3, "0");
-    const boutiqueObj = await Boutique.findByPk(order.boutiqueId);
 
     // Notifications
     if (isRecharge) {
@@ -185,15 +199,8 @@ router.post("/", async (req, res) => {
       }).catch(() => {});
     }
 
-    // Déstockage si articles physiques présents (hors recharge)
-    if (!isRecharge && order.items && order.items.length > 0) {
-      for (const item of order.items) {
-        if (item.product && item.product.stock !== null && item.product.stock !== undefined) {
-          const newStock = Math.max(0, item.product.stock - item.quantite);
-          await item.product.update({ stock: newStock }).catch(() => {});
-        }
-      }
-    }
+    // Note : le stock des articles physiques a déjà été déduit lors de la création de la commande (POST /orders).
+    // Ne pas déduire une deuxième fois ici pour éviter le double déstockage.
 
     clearCachePattern("/api/store").catch(() => {});
     broadcast("order_created", {
@@ -212,11 +219,13 @@ router.post("/", async (req, res) => {
     // Email admin
     const adminEmail = boutiqueObj?.emailContact || process.env.BREVO_SENDER_EMAIL;
     if (adminEmail) {
-      const originUrl = process.env.FRONTEND_URL || "https://electro.vercel.app";
+      const originUrl = boutiqueObj?.customDomain
+        ? `https://${boutiqueObj.customDomain}`
+        : (process.env.FRONTEND_URL || "https://economestore.com");
       envoyerNotificationAdminNouvelleCommande(
         adminEmail,
         order,
-        boutiqueObj?.nom || "Electro Pro",
+        boutiqueObj?.nom || "Econome Store",
         originUrl
       ).catch(() => {});
     }
@@ -227,7 +236,7 @@ router.post("/", async (req, res) => {
       envoyerConfirmationCommande(
         customerEmail,
         order,
-        boutiqueObj?.nom || "Electro Pro"
+        boutiqueObj?.nom || "Econome Store"
       ).catch(() => {});
     }
 

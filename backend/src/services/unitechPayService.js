@@ -161,6 +161,45 @@ async function configureWebhook({ webhookUrl, events = null, apiKey = null }) {
   });
 }
 
+/**
+ * 7. Vérifier le statut d'une transaction côté UnitechPay (sans jamais valider aveuglément)
+ */
+async function verifyTransaction({ reference, apiKey = null }) {
+  const key = (apiKey || process.env.UNITECH_API_KEY || "").trim();
+  if (!key || !reference) return { paid: false, reason: "missing_key_or_reference" };
+
+  const refEnc = encodeURIComponent(String(reference).trim());
+  const actionsToTry = [
+    `checkout&checkout_id=${refEnc}`,
+    `transaction&reference=${refEnc}`,
+    `check_payment&reference=${refEnc}`
+  ];
+
+  for (const queryAction of actionsToTry) {
+    try {
+      const url = `${UNITECH_BASE_URL}?action=${queryAction}`;
+      const response = await fetch(url, {
+        method: "GET",
+        headers: {
+          "Authorization": `Bearer ${key}`,
+          "Accept": "application/json"
+        },
+        signal: AbortSignal.timeout(10000)
+      });
+      const result = await response.json().catch(() => null);
+      if (response.ok && result && result.success && result.data) {
+        const txStatus = String(result.data.status || result.data.payment_status || "").toLowerCase();
+        if (["completed", "paid", "success", "succeeded"].includes(txStatus)) {
+          return { paid: true, data: result.data };
+        }
+        return { paid: false, status: txStatus || "pending", data: result.data };
+      }
+    } catch (_) {}
+  }
+
+  return { paid: false, status: "pending" };
+}
+
 module.exports = {
   createWavePayment,
   createOrangePayment,
@@ -168,6 +207,7 @@ module.exports = {
   getBalance,
   configureWebhook,
   verifyWebhookSignature,
+  verifyTransaction,
   unitechRequest
 };
 

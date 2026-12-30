@@ -22,13 +22,17 @@ export default function Confirmation() {
     window.scrollTo(0, 0);
     
     const params = new URLSearchParams(window.location.search);
-    const isSuccessParam = params.get("success") === "true";
+    const isCanceledParam = params.get("canceled") === "true";
 
-    // Vérifier et valider le paiement
+    // Vérifier et valider le paiement uniquement si ce n'est pas un retour d'annulation
     const runVerification = async () => {
-      try {
-        await api.post(`/store/${SLUG}/orders/${id}/verify-payment`);
-      } catch (e) {}
+      if (!isCanceledParam) {
+        try {
+          await api.post(`/store/${SLUG}/orders/${id}/verify-payment`);
+        } catch (e) {}
+      } else {
+        toast.error("Le paiement a été annulé. Vous pouvez réessayer depuis Mes Commandes.");
+      }
 
       try {
         const res = await api.get(`/store/${SLUG}/orders/mine`);
@@ -40,25 +44,41 @@ export default function Confirmation() {
     runVerification();
   }, [id]);
 
+  const isPendingOnlinePayment = order && order.statut === "en_attente_paiement";
+  const isPaidOnline = order && order.statutPaiement === "paye" && (order.moyenPaiement === "wave" || order.moyenPaiement === "orange");
+
   return (
     <div style={{ maxWidth: 640, margin: "40px auto", padding: "0 16px 60px", textAlign: "center", minHeight: "75vh" }}>
-      {/* SUCCESS ICON */}
+      {/* SUCCESS / PENDING ICON */}
       <div style={{
         width: 90, height: 90, borderRadius: "50%",
-        background: "linear-gradient(135deg, var(--forest), #3D8C5D)",
+        background: isPendingOnlinePayment
+          ? "linear-gradient(135deg, #F59E0B, #D97706)"
+          : "linear-gradient(135deg, var(--forest), #3D8C5D)",
         display: "flex", alignItems: "center", justifyContent: "center",
         margin: "0 auto 24px",
-        boxShadow: "0 8px 24px rgba(34,75,53,0.25)",
+        boxShadow: isPendingOnlinePayment
+          ? "0 8px 24px rgba(217,119,6,0.25)"
+          : "0 8px 24px rgba(34,75,53,0.25)",
         animation: "popIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275)"
       }}>
         <CheckCircle size={44} color="#fff" strokeWidth={2.5} />
       </div>
 
       <h1 style={{ fontFamily: "var(--font-heading)", fontSize: 32, color: "var(--forest-dark)", margin: "0 0 10px" }}>
-        Commande confirmée !
+        {isPendingOnlinePayment ? "Paiement en attente de confirmation" : "Commande confirmée !"}
       </h1>
 
-      {order && (order.moyenPaiement === "wave" || order.moyenPaiement === "orange") && (
+      {isPendingOnlinePayment && (
+        <div style={{
+          background: "#FFFBEB", border: "1.5px solid #FCD34D", color: "#92400E",
+          padding: "12px 18px", borderRadius: 16, marginBottom: 18, fontSize: 13.5, fontWeight: 600
+        }}>
+          Si vous venez de finaliser votre paiement Wave / Orange Money, la confirmation arrive sous quelques secondes. Vous pouvez vérifier ou reprendre le paiement depuis <strong>Mes commandes</strong>.
+        </div>
+      )}
+
+      {isPaidOnline && (
         <div style={{
           display: "inline-flex", alignItems: "center", gap: 10,
           background: "#F0FDF4", border: "1.5px solid #86EFAC",

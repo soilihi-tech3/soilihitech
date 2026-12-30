@@ -2354,6 +2354,25 @@ router.put("/boutique", requireRole("admin"), async (req, res, next) => {
       ...(reloadlySandbox !== undefined && { reloadlySandbox }),
       ...(dingApiKey !== undefined && { dingApiKey })
     });
+
+    // Si une clé UnitechPay est renseignée pour cette boutique, enregistrer automatiquement son webhook
+    const savedUnitechKey = (unitechApiKey !== undefined ? unitechApiKey : boutique.unitechApiKey || "").trim();
+    if (unitechApiKey !== undefined && savedUnitechKey) {
+      try {
+        const { configureWebhook } = require("../services/unitechPayService");
+        const proto = req.headers["x-forwarded-proto"] || req.protocol || "https";
+        const host = req.headers["x-forwarded-host"] || req.headers.host || "";
+        const baseWebhookOrigin = boutique.customDomain
+          ? `https://${boutique.customDomain}`
+          : (host && !host.includes("localhost") ? `${proto}://${host}` : (process.env.FRONTEND_URL || "https://economestore.com"));
+        configureWebhook({
+          webhookUrl: `${baseWebhookOrigin}/api/webhooks/unitechpay`,
+          events: ["payment_completed", "payment_success", "payment_failed", "payment_expired"],
+          apiKey: savedUnitechKey
+        }).catch(() => {});
+      } catch (_) {}
+    }
+
     purgeCache();
     broadcast("boutique_updated", { boutiqueId: req.boutiqueId });
     res.json(boutique);

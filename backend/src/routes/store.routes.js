@@ -11,11 +11,18 @@ const { getReloadlyBalance } = require("../services/reloadlyService");
 const {
   createWavePayment,
   createOrangePayment,
-  createIntlPayment
+  createIntlPayment,
+  verifyTransaction: verifyUnitechTransaction
 } = require("../services/unitechPayService");
 
 function getUnitechApiKey(boutique) {
-  return (boutique?.unitechApiKey || process.env.UNITECH_API_KEY || "").trim();
+  const boutiqueKey = (boutique?.unitechApiKey || "").trim();
+  if (boutiqueKey) return boutiqueKey;
+  // Repli sur la variable globale .env uniquement pour la boutique principale (#1)
+  if (!boutique || Number(boutique.id) === 1) {
+    return (process.env.UNITECH_API_KEY || "").trim();
+  }
+  return "";
 }
 
 const router = express.Router({ mergeParams: true });
@@ -792,8 +799,18 @@ router.post("/:slug/orders/:id/verify-payment", loadBoutique, authenticate, asyn
     } 
     // CAS 2: UNITECHPAY (WAVE & ORANGE MONEY)
     else if (order.moyenPaiement === "wave" || order.moyenPaiement === "orange" || order.moyenPaiement === "unitechpay" || order.moyenPaiement === "paytech") {
-      // Redirection après succès de paiement Wave / Orange Money
-      isPaymentValid = true;
+      // Vérification réelle auprès de l'API UnitechPay avec la clé de CETTE boutique
+      // (si le webhook a déjà validé la commande, la route a déjà renvoyé verified: true plus haut)
+      const apiKey = getUnitechApiKey(req.boutique);
+      if (apiKey && order.stripeSessionId) {
+        const txCheck = await verifyUnitechTransaction({
+          reference: order.stripeSessionId,
+          apiKey
+        }).catch(() => ({ paid: false }));
+        if (txCheck && txCheck.paid) {
+          isPaymentValid = true;
+        }
+      }
     }
 
     if (isPaymentValid) {
