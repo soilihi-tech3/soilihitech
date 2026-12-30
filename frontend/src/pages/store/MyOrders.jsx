@@ -9,7 +9,7 @@ import { useAuth } from "../../context/AuthContext.jsx";
 import { useCart } from "../../context/CartContext.jsx";
 import { formatWhatsAppOrderMessage } from "../../utils/whatsappOrder.js";
 
-import { formatPrice as fcfa } from "../../utils/currency.js";
+import { formatPrice as fcfa, setActiveCurrency } from "../../utils/currency.js";
 
 const WAVE_LOGO = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ2HroqloJ8NxLB2bTo1KCfBFIqqlRUfjS7lor42fv8dw&s=10";
 const ORANGE_MONEY_LOGO = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSkuwenMWEMEqLrjTBw59HU3cAqXn5JcznidoH8agbSKg&s=10";
@@ -129,8 +129,36 @@ export default function MyOrders() {
 
   const reorder = (order) => {
     if (!order || !order.items || order.items.length === 0) return;
-    addMultipleToCart(order.items);
-    navigate("/commander");
+    if (order.devise) {
+      const normalizedDevise = String(order.devise).toUpperCase() === "XOF" ? "FCFA" : String(order.devise).toUpperCase();
+      setActiveCurrency(normalizedDevise);
+    }
+    const notesMatch = String(order.notes || "").match(/Téléphone de réception\s*:\s*([^\n\r]+)/i);
+    const extractedPhone = (notesMatch && notesMatch[1]?.trim())
+      || (order.client?.telephone && order.client.telephone !== "non_renseigne" ? order.client.telephone : "")
+      || (user?.telephone && user.telephone !== "non_renseigne" ? user.telephone : "");
+
+    const rawMethod = String(order.moyenPaiement || "cash").toLowerCase();
+    const normalizedPayment = rawMethod === "especes" ? "cash"
+      : rawMethod === "orange_money" ? "orange"
+      : rawMethod === "unitechpay" ? "wave"
+      : rawMethod;
+
+    const editOrder = {
+      orderId: order.id,
+      modeLivraison: order.modeLivraison || "domicile",
+      adresseLivraison: order.adresseLivraison || "",
+      telephoneClient: extractedPhone || "",
+      moyenPaiement: normalizedPayment,
+      devise: order.devise || null
+    };
+
+    try {
+      sessionStorage.setItem("checkout_edit_order", JSON.stringify(editOrder));
+    } catch (_) {}
+
+    addMultipleToCart(order.items, { replace: true, allowReservedQty: true });
+    navigate("/commander", { state: { editOrder } });
   };
 
   const payNow = async (orderId) => {

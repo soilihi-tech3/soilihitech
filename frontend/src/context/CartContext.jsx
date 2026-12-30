@@ -251,20 +251,24 @@ export function CartProvider({ children }) {
     setCart([]);
   }
 
-  function addMultipleToCart(items) {
+  function addMultipleToCart(items, options = {}) {
+    const { replace = false, allowReservedQty = false } = options;
     let addedCount = 0;
     setCart((prev) => {
-      let newCart = [...prev];
+      let newCart = replace ? [] : [...prev];
       items.forEach(item => {
         const product = item.product;
         if (!product) return;
-        const quantite = item.quantite || 1;
-        const stockMax = Number(product.stock ?? 0);
-        const itemKey = `${product.id}_${item.selectedModele || ''}_${item.selectedCouleur || ''}`;
+        const quantite = Number(item.quantite || 1);
+        const selModele = item.selectedModele || item.modele || null;
+        const selCouleur = item.selectedCouleur || item.couleur || null;
+        const rawStock = Number(product.stock ?? 0);
+        const effectiveStockMax = allowReservedQty ? Math.max(rawStock, quantite) : rawStock;
+        const itemKey = `${product.id}_${selModele || ''}_${selCouleur || ''}`;
         const itemExistant = newCart.find((l) => (l.cartKey || `${l.product?.id}_${l.selectedModele || ''}_${l.selectedCouleur || ''}`) === itemKey);
         const dejaEnPanier = itemExistant ? itemExistant.quantite : 0;
-        if (stockMax > 0 && dejaEnPanier < stockMax) {
-          const ajoutPossible = Math.min(quantite, stockMax - dejaEnPanier);
+        if (effectiveStockMax > 0 && dejaEnPanier < effectiveStockMax) {
+          const ajoutPossible = Math.min(quantite, effectiveStockMax - dejaEnPanier);
           if (itemExistant) {
             newCart = newCart.map((l) => (l.cartKey || `${l.product?.id}_${l.selectedModele || ''}_${l.selectedCouleur || ''}`) === itemKey ? { ...l, quantite: l.quantite + ajoutPossible } : l);
           } else {
@@ -272,10 +276,10 @@ export function CartProvider({ children }) {
               cartKey: itemKey,
               product,
               quantite: ajoutPossible,
-              selectedModele: item.selectedModele || null,
-              selectedCouleur: item.selectedCouleur || null,
-              selectedBrand: item.marqueTelephone || null,
-              selectedImageUrl: item.imageUrl || null
+              selectedModele: selModele,
+              selectedCouleur: selCouleur,
+              selectedBrand: item.marqueTelephone || item.selectedBrand || null,
+              selectedImageUrl: item.imageUrl || item.selectedImageUrl || null
             });
           }
           addedCount++;
@@ -285,7 +289,7 @@ export function CartProvider({ children }) {
     });
     
     if (addedCount > 0) {
-      showToast(`${addedCount} article(s) ajouté(s) à votre panier.`, "success");
+      showToast(`${addedCount} article(s) chargé(s) dans votre panier.`, "success");
     } else {
       showToast("Certains articles sont en rupture de stock.", "warning");
     }

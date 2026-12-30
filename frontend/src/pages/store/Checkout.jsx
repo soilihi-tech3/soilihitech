@@ -36,16 +36,27 @@ export default function Checkout() {
     return () => window.removeEventListener("currency_changed", handleCurr);
   }, []);
 
-  const [form, setForm] = useState({
-    modeLivraison: "domicile",
-    adresseLivraison: user?.adresse || "",
-    telephoneClient: (user?.telephone && user.telephone !== "non_renseigne") ? user.telephone : "",
-    moyenPaiement: "cash"
+  const [editDraft] = useState(() => {
+    if (location.state?.editOrder?.orderId) return location.state.editOrder;
+    try {
+      const saved = sessionStorage.getItem("checkout_edit_order");
+      return saved ? JSON.parse(saved) : null;
+    } catch (_) {
+      return null;
+    }
   });
+  const [editingOrderId, setEditingOrderId] = useState(() => editDraft?.orderId || null);
+
+  const [form, setForm] = useState(() => ({
+    modeLivraison: editDraft?.modeLivraison || "domicile",
+    adresseLivraison: editDraft?.adresseLivraison !== undefined ? editDraft.adresseLivraison : (user?.adresse || ""),
+    telephoneClient: editDraft?.telephoneClient || ((user?.telephone && user.telephone !== "non_renseigne") ? user.telephone : ""),
+    moyenPaiement: editDraft?.moyenPaiement || "cash"
+  }));
 
   // État d'étape horizontale (1: Articles -> 2: Livraison -> 3: Paiement -> 4: Validation)
   const [currentStep, setCurrentStep] = useState(1);
-  const [maxReachedStep, setMaxReachedStep] = useState(1);
+  const [maxReachedStep, setMaxReachedStep] = useState(() => (editDraft?.orderId ? 4 : 1));
   const [expandedSections, setExpandedSections] = useState({ 1: true, 2: true, 3: true, 4: true });
 
   function toggleSectionDetails(stepNum) {
@@ -105,6 +116,27 @@ export default function Checkout() {
 
   const [erreur, setErreur] = useState("");
   const [loading, setLoading] = useState(false);
+
+  // Synchroniser si l'utilisateur arrive depuis "Modifier ma commande"
+  useEffect(() => {
+    const incoming = location.state?.editOrder;
+    if (incoming?.orderId) {
+      setEditingOrderId(incoming.orderId);
+      setForm({
+        modeLivraison: incoming.modeLivraison || "domicile",
+        adresseLivraison: incoming.adresseLivraison !== undefined ? incoming.adresseLivraison : (user?.adresse || ""),
+        telephoneClient: incoming.telephoneClient || ((user?.telephone && user.telephone !== "non_renseigne") ? user.telephone : ""),
+        moyenPaiement: incoming.moyenPaiement || "cash"
+      });
+      setMaxReachedStep(4);
+    }
+  }, [location.state?.editOrder?.orderId]);
+
+  function cancelEditingOrder() {
+    setEditingOrderId(null);
+    try { sessionStorage.removeItem("checkout_edit_order"); } catch (_) {}
+    showToast("Modification annulée.", "info");
+  }
 
   // Pré-remplir l'adresse et le téléphone si l'utilisateur est chargé ou mis à jour
   useEffect(() => {
@@ -177,8 +209,9 @@ export default function Checkout() {
     window.scrollTo(0, 0);
   }, [currentStep]);
 
-  // Auto-select first available payment option if current choice is disabled
+  // Auto-select first available payment option ONLY if boutique loaded and current choice is genuinely unavailable
   useEffect(() => {
+    if (!boutique) return;
     const currentOpt = PAYMENT_OPTIONS.find(o => o.id === form.moyenPaiement);
     if (!currentOpt || !currentOpt.available) {
       const firstAvailable = PAYMENT_OPTIONS.find(o => o.available);
@@ -333,7 +366,11 @@ export default function Checkout() {
         marqueTelephone: l.selectedBrand || null,
         imageUrl: l.selectedImageUrl || l.product?.imageUrl || null
       }));
-      const res = await api.post(`/store/${SLUG}/orders`, { items, devise: activeCurrency, fraisPaiement, ...form });
+      const res = editingOrderId
+        ? await api.put(`/store/${SLUG}/orders/${editingOrderId}`, { items, devise: activeCurrency, fraisPaiement, ...form })
+        : await api.post(`/store/${SLUG}/orders`, { items, devise: activeCurrency, fraisPaiement, ...form });
+
+      try { sessionStorage.removeItem("checkout_edit_order"); } catch (_) {}
 
       if (form.moyenPaiement === "wero" || form.moyenPaiement === "holam" || form.moyenPaiement === "mvola") {
         setPaymentModalData({
@@ -390,7 +427,8 @@ export default function Checkout() {
       }
 
       clearCart();
-      showToast("Commande validée avec succès !", "success", "Félicitations");
+      setEditingOrderId(null);
+      showToast(editingOrderId ? "Commande modifiée avec succès !" : "Commande validée avec succès !", "success", "Félicitations");
       setPlacedOrder(res.data);
     } catch (err) {
       const errorMsg = err.response?.data?.message || err.message || "Impossible de valider la commande.";
@@ -449,13 +487,48 @@ export default function Checkout() {
       <div className="bs-checkout-wizard">
         <div style={{ marginBottom: 18 }}>
           <h1 style={{ fontFamily: "var(--font-heading)", fontSize: 28, color: "var(--forest-dark)", margin: "0 0 4px" }}>
-            Finaliser la commande
+            {editingOrderId ? `Modifier la commande #${editingOrderId}` : "Finaliser la commande"}
           </h1>
           <p style={{ color: "var(--muted)", fontSize: 13.5, margin: 0 }}>
             Étape {currentStep} sur 4 — {activeStepObj.title}
             {activeStepObj.nextLabel ? ` · Prochaine étape : ${activeStepObj.nextLabel}` : ""}
           </p>
         </div>
+
+        {editingOrderId && (
+          <div style={{
+            background: "#EFF6FF",
+            border: "1.5px solid #BFDBFE",
+            borderRadius: 14,
+            padding: "12px 16px",
+            marginBottom: 16,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            flexWrap: "wrap"
+          }}>
+            <div style={{ fontSize: 13, color: "#1E3A8A", fontWeight: 600 }}>
+              Vos options précédentes ({form.modeLivraison === "retrait" ? "Retrait en boutique" : "Livraison à domicile"} · {PAYMENT_OPTIONS.find(p => p.id === form.moyenPaiement)?.label || form.moyenPaiement}) sont déjà sélectionnées. Vous pouvez passer directement à l&apos;étape 4 ou modifier un détail.
+            </div>
+            <button
+              type="button"
+              onClick={cancelEditingOrder}
+              style={{
+                background: "#FFFFFF",
+                border: "1px solid #93C5FD",
+                color: "#1D4ED8",
+                borderRadius: 10,
+                padding: "6px 12px",
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: "pointer"
+              }}
+            >
+              Passer en nouvelle commande
+            </button>
+          </div>
+        )}
 
         {/* BARRE HORIZONTALE DES 4 ÉTAPES */}
         <div className="bs-checkout-stepper" role="tablist" aria-label="Étapes de commande">

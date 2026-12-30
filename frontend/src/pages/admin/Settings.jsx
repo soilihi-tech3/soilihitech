@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { toast } from "react-hot-toast";
-import { Plus, Trash2, Image, Layers, LayoutGrid, Store, Phone, MapPin, Mail, Info, Save, CreditCard, ToggleLeft, ToggleRight, Banknote, Smartphone, Globe, Key, CheckCircle2, HelpCircle, Database, AlertTriangle, Flame, Clock } from "lucide-react";
+import { Plus, Trash2, Image, Layers, LayoutGrid, Store, Phone, MapPin, Mail, Info, Save, CreditCard, ToggleLeft, ToggleRight, Banknote, Smartphone, Globe, Key, CheckCircle2, HelpCircle, Database, AlertTriangle, Flame, Clock, Eye, EyeOff } from "lucide-react";
 import api from "../../api";
 import ImageUploader from "../../components/ImageUploader.jsx";
 import PromoBanner, { PROMO_THEMES, parsePromoBanner } from "../../components/PromoBanner.jsx";
@@ -15,6 +15,7 @@ export default function AdminSettings({ defaultTab = "general" }) {
   const [boutique, setBoutique] = useState(null);
   const [categories, setCategories] = useState([]);
   const [saved, setSaved] = useState(false);
+  const [showUnitechKey, setShowUnitechKey] = useState(false);
 
   useEffect(() => {
     setActiveTab(defaultTab);
@@ -861,13 +862,35 @@ export default function AdminSettings({ defaultTab = "general" }) {
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
                 <div className="bs-field">
                   <label style={{ color: "var(--ink)", fontWeight: 600 }}>Clé API UnitechPay</label>
-                  <input
-                    className="bs-input"
-                    style={{ fontFamily: "monospace", fontSize: 13.5, background: "#f8fafc" }}
-                    value={boutique.unitechApiKey || ""}
-                    onChange={(e) => set("unitechApiKey", e.target.value)}
-                    placeholder="Collez votre clé API UnitechPay ici (prioritaire sur le .env)"
-                  />
+                  <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+                    <input
+                      type={showUnitechKey ? "text" : "password"}
+                      className="bs-input"
+                      style={{ fontFamily: "monospace", fontSize: 13.5, background: "#f8fafc", paddingRight: 40 }}
+                      value={boutique.unitechApiKey || ""}
+                      onChange={(e) => set("unitechApiKey", e.target.value)}
+                      placeholder="Collez votre clé API UnitechPay ici (prioritaire sur le .env)"
+                      autoComplete="off"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowUnitechKey((s) => !s)}
+                      title={showUnitechKey ? "Masquer la clé" : "Afficher la clé"}
+                      style={{
+                        position: "absolute",
+                        right: 10,
+                        background: "none",
+                        border: "none",
+                        cursor: "pointer",
+                        color: "var(--muted)",
+                        display: "flex",
+                        alignItems: "center",
+                        padding: 4
+                      }}
+                    >
+                      {showUnitechKey ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
                 </div>
                 <div className="bs-field">
                   <label style={{ color: "var(--ink)", fontWeight: 600 }}>Frais UnitechPay / Retrait facturés au client (%)</label>

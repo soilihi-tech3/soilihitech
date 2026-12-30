@@ -359,173 +359,175 @@ router.post("/:slug/products/:id/reviews", loadBoutique, authenticate, requireRo
   } catch (err) { next(err); }
 });
 
+// Helper partagé pour valider, tarifer et préparer les lignes d'une commande (création ou modification)
+async function prepareValidatedOrder({ items, modeLivraison, adresseLivraison, telephoneClient, moyenPaiement, devise, boutique, user, transaction }) {
+  const cleanOrderPhone = telephoneClient ? String(telephoneClient).trim() : (user.telephone ? String(user.telephone).trim() : "");
+  if (!cleanOrderPhone || cleanOrderPhone.replace(/[^0-9]/g, "").length < 6) {
+    return { errorStatus: 400, errorMessage: "Veuillez renseigner un numéro de téléphone valide pour la livraison / le suivi." };
+  }
+  if (!user.telephone || !String(user.telephone).trim()) {
+    await User.update({ telephone: cleanOrderPhone }, { where: { id: user.id }, transaction }).catch(() => {});
+  }
+  if (!items || !items.length) {
+    return { errorStatus: 400, errorMessage: "Le panier est vide." };
+  }
+  if (modeLivraison === "domicile" && !adresseLivraison) {
+    return { errorStatus: 400, errorMessage: "Une adresse de livraison est requise." };
+  }
+
+  let sousTotal = 0;
+  const lignesAvecPrix = [];
+  for (const item of items) {
+    const product = await Product.findOne({ where: { id: item.productId, boutiqueId: boutique.id }, transaction, lock: transaction.LOCK.UPDATE });
+    if (!product) return { errorStatus: 404, errorMessage: `Produit ${item.productId} introuvable.` };
+    if (product.masquerSurSite) return { errorStatus: 400, errorMessage: `Le produit "${product.nom}" n'est pas disponible pour la commande en ligne.` };
+    if (product.stock < item.quantite) return { errorStatus: 409, errorMessage: `Stock insuffisant pour ${product.nom}.` };
+
+    const normDev = String(devise || boutique?.devise || "KMF").trim().toUpperCase();
+    const activeDev = normDev === "XOF" ? "FCFA" : normDev;
+    const parseMap = (v) => {
+      if (!v) return {};
+      if (typeof v === "object") return v;
+      try { return JSON.parse(v) || {}; } catch (e) { return {}; }
+    };
+    const pMap = parseMap(product.prixParDevise);
+    const pPromoMap = parseMap(product.prixPromoParDevise);
+    const gMap = parseMap(product.prixGrosParDevise);
+    const gPromoMap = parseMap(product.prixPromoGrosParDevise);
+
+    let prixUnitaire;
+    if (activeDev === "FCFA") {
+      prixUnitaire = (product.enPromo && product.prixPromoSenegal && Number(product.prixPromoSenegal) > 0)
+        ? Number(product.prixPromoSenegal)
+        : (product.enPromo && Number(pPromoMap.FCFA) > 0
+          ? Number(pPromoMap.FCFA)
+          : (product.prixSenegal && Number(product.prixSenegal) > 0
+            ? Number(product.prixSenegal)
+            : (Number(pMap.FCFA) > 0 ? Number(pMap.FCFA) : Number((product.enPromo && product.prixPromo) ? product.prixPromo : product.prix))));
+    } else if (activeDev === "KMF") {
+      prixUnitaire = Number((product.enPromo && product.prixPromo) ? product.prixPromo : product.prix);
+    } else {
+      prixUnitaire = (product.enPromo && Number(pPromoMap[activeDev]) > 0)
+        ? Number(pPromoMap[activeDev])
+        : (Number(pMap[activeDev]) > 0 ? Number(pMap[activeDev]) : Number((product.enPromo && product.prixPromo) ? product.prixPromo : product.prix));
+    }
+
+    const productCouleurs = typeof product.couleurs === "string" ? JSON.parse(product.couleurs || "[]") : (product.couleurs || []);
+    const productModeles = typeof product.modelesCompatibles === "string" ? JSON.parse(product.modelesCompatibles || "[]") : (product.modelesCompatibles || []);
+
+    if (item.couleur && Array.isArray(productCouleurs)) {
+      const cMatch = productCouleurs.find(c => c.nom === item.couleur);
+      if (cMatch) {
+        if (activeDev === "FCFA" && cMatch.prixFCFA && Number(cMatch.prixFCFA) > 0) {
+          prixUnitaire = Number(cMatch.prixFCFA);
+        } else if (cMatch.prixKMF && Number(cMatch.prixKMF) > 0) {
+          prixUnitaire = Number(cMatch.prixKMF);
+        }
+      }
+    }
+
+    if (item.modele && Array.isArray(productModeles)) {
+      const mMatch = productModeles.find(m => m.nom === item.modele || m.nomComplet === item.modele || `${m.brandNom} ${m.nom}` === item.modele);
+      if (mMatch) {
+        if (activeDev === "FCFA" && mMatch.prixFCFA && Number(mMatch.prixFCFA) > 0) {
+          prixUnitaire = Number(mMatch.prixFCFA);
+        } else if (mMatch.prixKMF && Number(mMatch.prixKMF) > 0) {
+          prixUnitaire = Number(mMatch.prixKMF);
+        }
+      }
+    }
+
+    const minGros = Number(product.quantiteMinGros || 0);
+    if (minGros > 0 && Number(item.quantite || 0) >= minGros) {
+      let grosNormal = 0;
+      let grosPromo = 0;
+      if (activeDev === "FCFA") {
+        grosNormal = Number(product.prixGrosSenegal) > 0 ? Number(product.prixGrosSenegal) : (Number(gMap.FCFA) > 0 ? Number(gMap.FCFA) : 0);
+        grosPromo = Number(product.prixPromoGrosSenegal) > 0 ? Number(product.prixPromoGrosSenegal) : (Number(gPromoMap.FCFA) > 0 ? Number(gPromoMap.FCFA) : 0);
+      } else if (activeDev === "KMF") {
+        grosNormal = Number(product.prixGros) > 0 ? Number(product.prixGros) : (Number(gMap.KMF) > 0 ? Number(gMap.KMF) : 0);
+        grosPromo = Number(product.prixPromoGros) > 0 ? Number(product.prixPromoGros) : (Number(gPromoMap.KMF) > 0 ? Number(gPromoMap.KMF) : 0);
+      } else {
+        grosNormal = Number(gMap[activeDev]) > 0 ? Number(gMap[activeDev]) : (Number(product.prixGros) > 0 ? Number(product.prixGros) : 0);
+        grosPromo = Number(gPromoMap[activeDev]) > 0 ? Number(gPromoMap[activeDev]) : (Number(product.prixPromoGros) > 0 ? Number(product.prixPromoGros) : 0);
+      }
+      if (product.enPromo && grosPromo > 0) {
+        prixUnitaire = grosPromo;
+      } else if (grosNormal > 0) {
+        prixUnitaire = grosNormal;
+      }
+    }
+
+    sousTotal += prixUnitaire * item.quantite;
+    lignesAvecPrix.push({
+      product,
+      quantite: item.quantite,
+      prixUnitaire,
+      marqueTelephone: item.marqueTelephone || item.marque || null,
+      modele: item.modele || null,
+      couleur: item.couleur || null,
+      imageUrl: item.imageUrl || null
+    });
+  }
+
+  const fraisLivraison = modeLivraison === "domicile" ? Number(boutique.fraisLivraison) : 0;
+  const statutInit = (moyenPaiement === "carte" || moyenPaiement === "wave" || moyenPaiement === "orange" || moyenPaiement === "paytech" || moyenPaiement === "unitechpay")
+    ? "en_attente_paiement"
+    : "en_attente";
+
+  const isOnlineMobile = (moyenPaiement === "wave" || moyenPaiement === "orange" || moyenPaiement === "unitechpay");
+  const unitechFeeRate = Number(boutique.fraisUnitechPourcentage || 2.0) / 100;
+  const fraisPaiement = isOnlineMobile ? Math.round((sousTotal + fraisLivraison) * unitechFeeRate) : 0;
+  const totalOrder = sousTotal + fraisLivraison + fraisPaiement;
+
+  const boutiqueModes = boutique.modesPaiement || {};
+  if (moyenPaiement === "wave" && boutiqueModes.wave === false) {
+    return { errorStatus: 400, errorMessage: "Le paiement par Wave est temporairement désactivé pour cette boutique." };
+  }
+  if (moyenPaiement === "orange" && boutiqueModes.orange === false) {
+    return { errorStatus: 400, errorMessage: "Le paiement par Orange Money est temporairement désactivé pour cette boutique." };
+  }
+  if (moyenPaiement === "carte" && boutiqueModes.carte === false) {
+    return { errorStatus: 400, errorMessage: "Le paiement par Carte bancaire est temporairement désactivé pour cette boutique." };
+  }
+  if (moyenPaiement === "especes" && boutiqueModes.especes === false) {
+    return { errorStatus: 400, errorMessage: "Le paiement en espèces est temporairement désactivé pour cette boutique." };
+  }
+  if (moyenPaiement === "mvola" && boutiqueModes.mvola === false) {
+    return { errorStatus: 400, errorMessage: "Le paiement par MVola est temporairement désactivé pour cette boutique." };
+  }
+  if ((moyenPaiement === "wero" || moyenPaiement === "holam") && boutiqueModes.holam === false) {
+    return { errorStatus: 400, errorMessage: "Le paiement par Wero est temporairement désactivé pour cette boutique." };
+  }
+
+  if (moyenPaiement === "carte") {
+    const stripeSecretKey = getStripeSecretKey(boutique);
+    if (!stripeSecretKey || (!stripeSecretKey.startsWith("sk_") && !stripeSecretKey.startsWith("rk_"))) {
+      return { errorStatus: 400, errorMessage: "Ce mode de paiement n'est pas encore configuré par la boutique. Veuillez en choisir un autre." };
+    }
+  }
+
+  const notes = cleanOrderPhone && user.telephone && cleanOrderPhone !== String(user.telephone).trim()
+    ? `Téléphone de réception : ${cleanOrderPhone}`
+    : null;
+
+  return { sousTotal, lignesAvecPrix, fraisLivraison, fraisPaiement, totalOrder, statutInit, notes };
+}
+
 // POST /api/store/:slug/orders  (client connecté) — création de commande
 router.post("/:slug/orders", loadBoutique, authenticate, requireRole("client"), async (req, res, next) => {
   const t = await sequelize.transaction();
   try {
     const { items, modeLivraison, adresseLivraison, telephoneClient, moyenPaiement, devise, captureUrl } = req.body;
-    const cleanOrderPhone = telephoneClient ? String(telephoneClient).trim() : (req.user.telephone ? String(req.user.telephone).trim() : "");
-    if (!cleanOrderPhone || cleanOrderPhone.replace(/[^0-9]/g, "").length < 6) {
+    const prepared = await prepareValidatedOrder({
+      items, modeLivraison, adresseLivraison, telephoneClient, moyenPaiement, devise,
+      boutique: req.boutique, user: req.user, transaction: t
+    });
+    if (prepared.errorStatus) {
       await t.rollback();
-      return res.status(400).json({ message: "Veuillez renseigner un numéro de téléphone valide pour la livraison / le suivi." });
+      return res.status(prepared.errorStatus).json({ message: prepared.errorMessage });
     }
-    if (!req.user.telephone || !String(req.user.telephone).trim()) {
-      await User.update({ telephone: cleanOrderPhone }, { where: { id: req.user.id }, transaction: t }).catch(() => {});
-    }
-    if (!items || !items.length) {
-      await t.rollback();
-      return res.status(400).json({ message: "Le panier est vide." });
-    }
-    if (modeLivraison === "domicile" && !adresseLivraison) {
-      await t.rollback();
-      return res.status(400).json({ message: "Une adresse de livraison est requise." });
-    }
-
-    let sousTotal = 0;
-    const lignesAvecPrix = [];
-    for (const item of items) {
-      const product = await Product.findOne({ where: { id: item.productId, boutiqueId: req.boutique.id }, transaction: t, lock: t.LOCK.UPDATE });
-      if (!product) { await t.rollback(); return res.status(404).json({ message: `Produit ${item.productId} introuvable.` }); }
-      if (product.masquerSurSite) { await t.rollback(); return res.status(400).json({ message: `Le produit "${product.nom}" n'est pas disponible pour la commande en ligne.` }); }
-      if (product.stock < item.quantite) { await t.rollback(); return res.status(409).json({ message: `Stock insuffisant pour ${product.nom}.` }); }
-
-      const normDev = String(devise || req.boutique?.devise || "KMF").trim().toUpperCase();
-      const activeDev = normDev === "XOF" ? "FCFA" : normDev;
-      const parseMap = (v) => {
-        if (!v) return {};
-        if (typeof v === "object") return v;
-        try { return JSON.parse(v) || {}; } catch (e) { return {}; }
-      };
-      const pMap = parseMap(product.prixParDevise);
-      const pPromoMap = parseMap(product.prixPromoParDevise);
-      const gMap = parseMap(product.prixGrosParDevise);
-      const gPromoMap = parseMap(product.prixPromoGrosParDevise);
-
-      let prixUnitaire;
-      if (activeDev === "FCFA") {
-        prixUnitaire = (product.enPromo && product.prixPromoSenegal && Number(product.prixPromoSenegal) > 0)
-          ? Number(product.prixPromoSenegal)
-          : (product.enPromo && Number(pPromoMap.FCFA) > 0
-            ? Number(pPromoMap.FCFA)
-            : (product.prixSenegal && Number(product.prixSenegal) > 0
-              ? Number(product.prixSenegal)
-              : (Number(pMap.FCFA) > 0 ? Number(pMap.FCFA) : Number((product.enPromo && product.prixPromo) ? product.prixPromo : product.prix))));
-      } else if (activeDev === "KMF") {
-        prixUnitaire = Number((product.enPromo && product.prixPromo) ? product.prixPromo : product.prix);
-      } else {
-        prixUnitaire = (product.enPromo && Number(pPromoMap[activeDev]) > 0)
-          ? Number(pPromoMap[activeDev])
-          : (Number(pMap[activeDev]) > 0 ? Number(pMap[activeDev]) : Number((product.enPromo && product.prixPromo) ? product.prixPromo : product.prix));
-      }
-
-      // Ajustement tarifaire par modèle ou couleur si configuré
-      const productCouleurs = typeof product.couleurs === "string" ? JSON.parse(product.couleurs || "[]") : (product.couleurs || []);
-      const productModeles = typeof product.modelesCompatibles === "string" ? JSON.parse(product.modelesCompatibles || "[]") : (product.modelesCompatibles || []);
-
-      if (item.couleur && Array.isArray(productCouleurs)) {
-        const cMatch = productCouleurs.find(c => c.nom === item.couleur);
-        if (cMatch) {
-          if (activeDev === "FCFA" && cMatch.prixFCFA && Number(cMatch.prixFCFA) > 0) {
-            prixUnitaire = Number(cMatch.prixFCFA);
-          } else if (cMatch.prixKMF && Number(cMatch.prixKMF) > 0) {
-            prixUnitaire = Number(cMatch.prixKMF);
-          }
-        }
-      }
-
-      if (item.modele && Array.isArray(productModeles)) {
-        const mMatch = productModeles.find(m => m.nom === item.modele || m.nomComplet === item.modele || `${m.brandNom} ${m.nom}` === item.modele);
-        if (mMatch) {
-          if (activeDev === "FCFA" && mMatch.prixFCFA && Number(mMatch.prixFCFA) > 0) {
-            prixUnitaire = Number(mMatch.prixFCFA);
-          } else if (mMatch.prixKMF && Number(mMatch.prixKMF) > 0) {
-            prixUnitaire = Number(mMatch.prixKMF);
-          }
-        }
-      }
-
-      // Activation du tarif en gros UNIQUEMENT pour cette ligne si item.quantite >= quantiteMinGros
-      const minGros = Number(product.quantiteMinGros || 0);
-      if (minGros > 0 && Number(item.quantite || 0) >= minGros) {
-        let grosNormal = 0;
-        let grosPromo = 0;
-        if (activeDev === "FCFA") {
-          grosNormal = Number(product.prixGrosSenegal) > 0 ? Number(product.prixGrosSenegal) : (Number(gMap.FCFA) > 0 ? Number(gMap.FCFA) : 0);
-          grosPromo = Number(product.prixPromoGrosSenegal) > 0 ? Number(product.prixPromoGrosSenegal) : (Number(gPromoMap.FCFA) > 0 ? Number(gPromoMap.FCFA) : 0);
-        } else if (activeDev === "KMF") {
-          grosNormal = Number(product.prixGros) > 0 ? Number(product.prixGros) : (Number(gMap.KMF) > 0 ? Number(gMap.KMF) : 0);
-          grosPromo = Number(product.prixPromoGros) > 0 ? Number(product.prixPromoGros) : (Number(gPromoMap.KMF) > 0 ? Number(gPromoMap.KMF) : 0);
-        } else {
-          grosNormal = Number(gMap[activeDev]) > 0 ? Number(gMap[activeDev]) : (Number(product.prixGros) > 0 ? Number(product.prixGros) : 0);
-          grosPromo = Number(gPromoMap[activeDev]) > 0 ? Number(gPromoMap[activeDev]) : (Number(product.prixPromoGros) > 0 ? Number(product.prixPromoGros) : 0);
-        }
-        if (product.enPromo && grosPromo > 0) {
-          prixUnitaire = grosPromo;
-        } else if (grosNormal > 0) {
-          prixUnitaire = grosNormal;
-        }
-      }
-
-      sousTotal += prixUnitaire * item.quantite;
-      lignesAvecPrix.push({
-        product,
-        quantite: item.quantite,
-        prixUnitaire,
-        marqueTelephone: item.marqueTelephone || item.marque || null,
-        modele: item.modele || null,
-        couleur: item.couleur || null,
-        imageUrl: item.imageUrl || null
-      });
-    }
-
-    const fraisLivraison = modeLivraison === "domicile" ? Number(req.boutique.fraisLivraison) : 0;
-    
-    // Si paiement en ligne (carte Stripe, Wave/Orange UnitechPay), mettre en attente de paiement
-    // pour que l'admin ne voie la commande que lorsque le paiement est réellement reçu
-    const statutInit = (moyenPaiement === "carte" || moyenPaiement === "wave" || moyenPaiement === "orange" || moyenPaiement === "paytech" || moyenPaiement === "unitechpay")
-      ? "en_attente_paiement"
-      : "en_attente";
-
-    // Les frais de transaction & retrait UnitechPay (Wave / Orange Money) sont pris en charge par le client
-    const isOnlineMobile = (moyenPaiement === "wave" || moyenPaiement === "orange" || moyenPaiement === "unitechpay");
-    const unitechFeeRate = Number(req.boutique.fraisUnitechPourcentage || 2.0) / 100;
-    const fraisPaiement = isOnlineMobile ? Math.round((sousTotal + fraisLivraison) * unitechFeeRate) : 0;
-    const totalOrder = sousTotal + fraisLivraison + fraisPaiement;
-
-    // Vérifier si le mode de paiement sélectionné est activé par la boutique
-    const boutiqueModes = req.boutique.modesPaiement || {};
-    if (moyenPaiement === "wave" && boutiqueModes.wave === false) {
-      await t.rollback();
-      return res.status(400).json({ message: "Le paiement par Wave est temporairement désactivé pour cette boutique." });
-    }
-    if (moyenPaiement === "orange" && boutiqueModes.orange === false) {
-      await t.rollback();
-      return res.status(400).json({ message: "Le paiement par Orange Money est temporairement désactivé pour cette boutique." });
-    }
-    if (moyenPaiement === "carte" && boutiqueModes.carte === false) {
-      await t.rollback();
-      return res.status(400).json({ message: "Le paiement par Carte bancaire est temporairement désactivé pour cette boutique." });
-    }
-    if (moyenPaiement === "especes" && boutiqueModes.especes === false) {
-      await t.rollback();
-      return res.status(400).json({ message: "Le paiement en espèces est temporairement désactivé pour cette boutique." });
-    }
-    if (moyenPaiement === "mvola" && boutiqueModes.mvola === false) {
-      await t.rollback();
-      return res.status(400).json({ message: "Le paiement par MVola est temporairement désactivé pour cette boutique." });
-    }
-    if ((moyenPaiement === "wero" || moyenPaiement === "holam") && boutiqueModes.holam === false) {
-      await t.rollback();
-      return res.status(400).json({ message: "Le paiement par Wero est temporairement désactivé pour cette boutique." });
-    }
-
-    if (moyenPaiement === "carte") {
-      const stripeSecretKey = getStripeSecretKey(req.boutique);
-      if (!stripeSecretKey || (!stripeSecretKey.startsWith("sk_") && !stripeSecretKey.startsWith("rk_"))) {
-        await t.rollback();
-        return res.status(400).json({ message: "Ce mode de paiement n'est pas encore configuré par la boutique. Veuillez en choisir un autre." });
-      }
-    }
+    const { sousTotal, lignesAvecPrix, fraisLivraison, fraisPaiement, totalOrder, statutInit, notes } = prepared;
 
     const order = await Order.create({
       boutiqueId: req.boutique.id, clientId: req.user.id, statut: statutInit,
@@ -537,9 +539,7 @@ router.post("/:slug/orders", loadBoutique, authenticate, requireRole("client"), 
       montantRestant: totalOrder,
       devise: devise || "KMF",
       captureUrl: captureUrl || null,
-      notes: cleanOrderPhone && req.user.telephone && cleanOrderPhone !== String(req.user.telephone).trim()
-        ? `Téléphone de réception : ${cleanOrderPhone}`
-        : null,
+      notes,
     }, { transaction: t });
 
     for (const ligne of lignesAvecPrix) {
@@ -629,6 +629,99 @@ router.post("/:slug/orders", loadBoutique, authenticate, requireRole("client"), 
     broadcast("product_updated", { boutiqueId: req.boutique.id });
 
     res.status(201).json(complete);
+  } catch (err) {
+    if (t && !t.finished) {
+      await t.rollback();
+    }
+    next(err);
+  }
+});
+
+// PUT /api/store/:slug/orders/:id — modifier une commande en attente en conservant/ajustant ses articles et options
+router.put("/:slug/orders/:id", loadBoutique, authenticate, requireRole("client"), async (req, res, next) => {
+  const t = await sequelize.transaction();
+  try {
+    const order = await Order.findOne({
+      where: { id: req.params.id, boutiqueId: req.boutique.id, clientId: req.user.id },
+      transaction: t,
+      lock: t.LOCK.UPDATE
+    });
+    if (!order) {
+      await t.rollback();
+      return res.status(404).json({ message: "Commande introuvable." });
+    }
+    if (!["en_attente", "en_attente_paiement"].includes(order.statut) || order.statutPaiement === "paye") {
+      await t.rollback();
+      return res.status(400).json({ message: "Cette commande ne peut plus être modifiée." });
+    }
+
+    // Restituer d'abord le stock des anciens articles avant de revalider le nouveau panier
+    const oldItems = await OrderItem.findAll({ where: { orderId: order.id }, transaction: t });
+    for (const oldIt of oldItems) {
+      const prod = await Product.findOne({ where: { id: oldIt.productId, boutiqueId: req.boutique.id }, transaction: t, lock: t.LOCK.UPDATE });
+      if (prod) {
+        await prod.update({
+          stock: Number(prod.stock || 0) + Number(oldIt.quantite || 0),
+          ventesCount: Math.max(0, Number(prod.ventesCount || 0) - Number(oldIt.quantite || 0))
+        }, { transaction: t });
+      }
+    }
+    await OrderItem.destroy({ where: { orderId: order.id }, transaction: t });
+
+    const { items, modeLivraison, adresseLivraison, telephoneClient, moyenPaiement, devise, captureUrl } = req.body;
+    const prepared = await prepareValidatedOrder({
+      items, modeLivraison, adresseLivraison, telephoneClient, moyenPaiement, devise,
+      boutique: req.boutique, user: req.user, transaction: t
+    });
+    if (prepared.errorStatus) {
+      await t.rollback();
+      return res.status(prepared.errorStatus).json({ message: prepared.errorMessage });
+    }
+    const { sousTotal, lignesAvecPrix, fraisLivraison, fraisPaiement, totalOrder, statutInit, notes } = prepared;
+
+    await order.update({
+      statut: statutInit,
+      modeLivraison,
+      adresseLivraison,
+      moyenPaiement,
+      sousTotal,
+      fraisLivraison,
+      fraisPaiement,
+      total: totalOrder,
+      montantPaye: 0,
+      montantRestant: totalOrder,
+      devise: devise || order.devise || "KMF",
+      ...(captureUrl !== undefined && { captureUrl: captureUrl || null }),
+      notes
+    }, { transaction: t });
+
+    for (const ligne of lignesAvecPrix) {
+      await OrderItem.create({
+        orderId: order.id,
+        productId: ligne.product.id,
+        quantite: ligne.quantite,
+        prixUnitaire: ligne.prixUnitaire,
+        marqueTelephone: ligne.marqueTelephone,
+        modele: ligne.modele,
+        couleur: ligne.couleur,
+        imageUrl: ligne.imageUrl
+      }, { transaction: t });
+      await ligne.product.update({ stock: ligne.product.stock - ligne.quantite, ventesCount: ligne.product.ventesCount + ligne.quantite }, { transaction: t });
+    }
+
+    await t.commit();
+    const complete = await Order.findByPk(order.id, {
+      include: [
+        { model: User, as: "client", attributes: ["id", "nom", "email", "telephone"] },
+        { model: OrderItem, as: "items", include: [{ model: Product, as: "product" }] }
+      ]
+    });
+
+    clearCachePattern("/api/store").catch(() => {});
+    broadcast("order_updated", { orderId: order.id, clientId: req.user.id, boutiqueId: req.boutique.id });
+    broadcast("product_updated", { boutiqueId: req.boutique.id });
+
+    res.json(complete);
   } catch (err) {
     if (t && !t.finished) {
       await t.rollback();

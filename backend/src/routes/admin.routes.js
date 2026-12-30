@@ -2262,7 +2262,21 @@ router.get("/boutique", async (req, res, next) => {
     if (!boutique) {
       boutique = await Boutique.findOne({ order: [["id", "ASC"]] });
     }
-    res.json(boutique);
+    const data = boutique?.toJSON ? boutique.toJSON() : { ...boutique };
+    // Ne jamais exposer les clés secrètes API aux comptes employés non administrateurs
+    if (req.user?.role !== "admin" && req.user?.role !== "super_admin") {
+      delete data.unitechApiKey;
+      delete data.stripeSecretKey;
+      delete data.paytechApiKey;
+      delete data.paytechApiSecret;
+      delete data.paydunyaMasterKey;
+      delete data.paydunyaPrivateKey;
+      delete data.paydunyaToken;
+      delete data.reloadlyClientId;
+      delete data.reloadlyClientSecret;
+      delete data.dingApiKey;
+    }
+    res.json(data);
   } catch (err) { next(err); }
 });
 
