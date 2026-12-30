@@ -126,6 +126,7 @@ export default function AdminProduits() {
   };
   const [form, setForm] = useState(initialForm);
   const [manualWholesalePromo, setManualWholesalePromo] = useState({});
+  const [fieldErrors, setFieldErrors] = useState({});
 
   const computeAutoPromoPrice = (normalVal, detailNormal, detailPromo, code) => {
     const gNorm = Number(normalVal);
@@ -340,7 +341,18 @@ export default function AdminProduits() {
     };
   }, [filterBoutiqueId, activeBoutiqueId]);
 
-  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const clearFieldError = (k) => {
+    setFieldErrors((prev) => {
+      if (!prev[k]) return prev;
+      const next = { ...prev };
+      delete next[k];
+      return next;
+    });
+  };
+  const set = (k, v) => {
+    setForm((f) => ({ ...f, [k]: v }));
+    clearFieldError(k);
+  };
 
   function showToast(msg, type = "success") {
     if (type === "success") {
@@ -677,22 +689,110 @@ export default function AdminProduits() {
   function cancelEdit() {
     setEditingId(null);
     setForm(initialForm);
+    setFieldErrors({});
     setActiveTab("liste");
   }
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (!form.nom || !form.categoryId) return;
+    const errors = {};
+    const generalStock = form.stock !== "" && form.stock !== null && form.stock !== undefined ? Number(form.stock) : 0;
 
-    const generalStock = form.stock !== "" ? Number(form.stock) : 0;
+    if (!form.nom || !form.nom.trim()) {
+      errors.nom = "Le nom du produit est obligatoire.";
+    }
+    if (!form.categoryId) {
+      errors.categoryId = "Veuillez choisir une catégorie.";
+    }
+    if (!form.famille || !form.famille.trim()) {
+      errors.famille = "Veuillez choisir une sous-catégorie.";
+    }
+    if (!form.unite || !form.unite.trim()) {
+      errors.unite = "Veuillez sélectionner une unité de vente.";
+    }
+    if (form.hasMarque && !form.marqueId) {
+      errors.marqueId = "Veuillez sélectionner une marque (ou décochez l'option marque).";
+    }
+    if (form.stock !== "" && (Number.isNaN(generalStock) || generalStock < 0)) {
+      errors.stock = "Le stock disponible doit être un nombre positif ou nul.";
+    }
+    if (form.coutAchat !== "" && (Number.isNaN(Number(form.coutAchat)) || Number(form.coutAchat) < 0)) {
+      errors.coutAchat = "Le coût d'achat ne peut pas être négatif.";
+    }
+
+    const parsedMinGrosCheck = form.quantiteMinGros !== "" && form.quantiteMinGros !== null ? parseInt(form.quantiteMinGros, 10) : null;
+    if (form.quantiteMinGros !== "" && (Number.isNaN(parsedMinGrosCheck) || parsedMinGrosCheck < 2)) {
+      errors.quantiteMinGros = "Le seuil minimum en gros doit être d'au moins 2 pièces.";
+    }
+
+    let hasAnyGrosPrice = false;
+    formBoutiqueCurrencies.forEach((cur, idx) => {
+      const code = cur.code;
+      const isFirst = idx === 0;
+      const rawVal = form.prixParDevise?.[code] !== undefined
+        ? form.prixParDevise[code]
+        : (code === "KMF" ? form.prix : code === "FCFA" ? form.prixSenegal : (isFirst ? form.prix : ""));
+      const numVal = rawVal !== "" && rawVal !== null && rawVal !== undefined ? Number(rawVal) : null;
+
+      if (isFirst && (numVal === null || Number.isNaN(numVal) || numVal <= 0)) {
+        errors[`prix_${code}`] = `Le prix de vente (${code}) est obligatoire et doit être supérieur à 0.`;
+      } else if (numVal !== null && (Number.isNaN(numVal) || numVal < 0)) {
+        errors[`prix_${code}`] = `Le prix de vente (${code}) est invalide.`;
+      }
+
+      const rawPromo = form.prixPromoParDevise?.[code] !== undefined
+        ? form.prixPromoParDevise[code]
+        : (code === "KMF" ? form.prixPromo : code === "FCFA" ? form.prixPromoSenegal : (isFirst ? form.prixPromo : ""));
+      if (form.enPromo && rawPromo !== "" && rawPromo !== null && rawPromo !== undefined) {
+        const numPromo = Number(rawPromo);
+        if (Number.isNaN(numPromo) || numPromo <= 0) {
+          errors[`prixPromo_${code}`] = `Le prix promo (${code}) doit être supérieur à 0.`;
+        } else if (numVal !== null && numPromo >= numVal) {
+          errors[`prixPromo_${code}`] = `Le prix promo (${code}) doit être inférieur au prix normal.`;
+        }
+      }
+
+      const rawGros = form.prixGrosParDevise?.[code] !== undefined
+        ? form.prixGrosParDevise[code]
+        : (code === "KMF" ? form.prixGros : code === "FCFA" ? form.prixGrosSenegal : (isFirst ? form.prixGros : ""));
+      if (rawGros !== "" && rawGros !== null && rawGros !== undefined) {
+        const numGros = Number(rawGros);
+        if (Number.isNaN(numGros) || numGros < 0) {
+          errors[`prixGros_${code}`] = `Le prix en gros (${code}) est invalide.`;
+        } else if (numGros > 0) {
+          hasAnyGrosPrice = true;
+        }
+      }
+
+      const rawPromoGros = form.prixPromoGrosParDevise?.[code] !== undefined
+        ? form.prixPromoGrosParDevise[code]
+        : (code === "KMF" ? form.prixPromoGros : code === "FCFA" ? form.prixPromoGrosSenegal : (isFirst ? form.prixPromoGros : ""));
+      if (form.enPromo && rawPromoGros !== "" && rawPromoGros !== null && rawPromoGros !== undefined) {
+        const numPromoGros = Number(rawPromoGros);
+        const numGros = rawGros !== "" && rawGros !== null && rawGros !== undefined ? Number(rawGros) : null;
+        if (Number.isNaN(numPromoGros) || numPromoGros <= 0) {
+          errors[`prixPromoGros_${code}`] = `Le prix promo gros (${code}) doit être supérieur à 0.`;
+        } else if (numGros !== null && numGros > 0 && numPromoGros >= numGros) {
+          errors[`prixPromoGros_${code}`] = `Le prix promo gros (${code}) doit être inférieur au prix en gros.`;
+        }
+      }
+    });
+
+    if (hasAnyGrosPrice && (parsedMinGrosCheck === null || Number.isNaN(parsedMinGrosCheck) || parsedMinGrosCheck < 2)) {
+      errors.quantiteMinGros = "Indiquez à partir de combien de pièces (minimum 2) le tarif en gros s'applique.";
+    }
+    if (!hasAnyGrosPrice && parsedMinGrosCheck !== null && !Number.isNaN(parsedMinGrosCheck) && parsedMinGrosCheck >= 2) {
+      const firstCode = formBoutiqueCurrencies[0]?.code || "KMF";
+      errors[`prixGros_${firstCode}`] = `Renseignez le prix en gros (${firstCode}) ou videz le nombre de pièces.`;
+    }
 
     // Vérifier que la quantité de chaque couleur ne dépasse pas le stock général
     for (const c of (form.couleurs || [])) {
       if (c.nom && c.nom.trim()) {
         const qte = c.quantite !== undefined && c.quantite !== "" ? Number(c.quantite) : (c.stock !== undefined && c.stock !== "" ? Number(c.stock) : null);
         if (qte !== null && qte > generalStock) {
-          toast.error(`La quantité de la couleur "${c.nom}" (${qte}) ne peut pas dépasser le stock général du produit (${generalStock}).`);
-          return;
+          errors.couleurs = `La quantité de la couleur "${c.nom}" (${qte}) dépasse le stock général du produit (${generalStock}).`;
+          break;
         }
       }
     }
@@ -702,8 +802,8 @@ export default function AdminProduits() {
       if (s.nom && s.nom.trim()) {
         const qte = s.quantite !== undefined && s.quantite !== "" ? Number(s.quantite) : (s.stock !== undefined && s.stock !== "" ? Number(s.stock) : null);
         if (qte !== null && qte > generalStock) {
-          toast.error(`La quantité de la variante "${s.nom}" (${qte}) ne peut pas dépasser le stock général du produit (${generalStock}).`);
-          return;
+          errors.senteurs = `La quantité de la variante "${s.nom}" (${qte}) dépasse le stock général du produit (${generalStock}).`;
+          break;
         }
       }
     }
@@ -712,10 +812,21 @@ export default function AdminProduits() {
     for (const m of (form.modelesCompatibles || [])) {
       const qte = m.quantite !== undefined && m.quantite !== "" ? Number(m.quantite) : (m.stock !== undefined && m.stock !== "" ? Number(m.stock) : null);
       if (qte !== null && qte > generalStock) {
-        toast.error(`La quantité du modèle "${m.nomComplet || m.nom}" (${qte}) ne peut pas dépasser le stock général du produit (${generalStock}).`);
-        return;
+        errors.modelesCompatibles = `La quantité du modèle "${m.nomComplet || m.nom}" (${qte}) dépasse le stock général du produit (${generalStock}).`;
+        break;
       }
     }
+
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      const firstKey = Object.keys(errors)[0];
+      setTimeout(() => {
+        const el = document.querySelector(`[data-field="${firstKey}"]`);
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 40);
+      return;
+    }
+    setFieldErrors({});
 
     // Sanitize: empty string → 0 or null
     const cleanPrixParDevise = {};
@@ -847,6 +958,7 @@ export default function AdminProduits() {
       }
       setEditingId(null);
       setForm(initialForm);
+      setFieldErrors({});
       setActiveTab("liste");
       silentSyncProducts();
     } catch (err) {
@@ -1614,7 +1726,7 @@ export default function AdminProduits() {
             {editingId ? "Modifier le produit" : "Formulaire d'ajout de produit"}
           </h3>
 
-          <form onSubmit={handleSubmit} className="bs-auth-form" style={{ gap: 16 }}>
+          <form onSubmit={handleSubmit} noValidate className="bs-auth-form" style={{ gap: 16 }}>
             {/* OPTION DE VISIBILITÉ DU PRODUIT SUR LE SITE (STOCK EN ATTENTE) */}
             <div style={{
               background: form.masquerSurSite ? "#FFFBEB" : "#F8FAFC",
@@ -1697,15 +1809,15 @@ export default function AdminProduits() {
               </div>
             )}
 
-            <div className="bs-input-group">
+            <div className="bs-input-group" data-field="nom">
               <label>Nom du produit *</label>
               <input
-                className="bs-input"
-                required
+                className={`bs-input ${fieldErrors.nom ? "is-invalid" : ""}`}
                 placeholder="ex: Sérum Hydratant Acide Hyaluronique, Huile Capillaire Éixir, Broche Bijou Dorée..."
                 value={form.nom}
                 onChange={(e) => set("nom", e.target.value)}
               />
+              {fieldErrors.nom && <div className="bs-field-error">{fieldErrors.nom}</div>}
             </div>
 
             {/* MARQUE DU PRODUIT (OPTIONNELLE) */}
@@ -1742,9 +1854,9 @@ export default function AdminProduits() {
               </div>
 
               {form.hasMarque && (
-                <div style={{ marginTop: 10 }}>
+                <div style={{ marginTop: 10 }} data-field="marqueId">
                   <select
-                    className="bs-select"
+                    className={`bs-select ${fieldErrors.marqueId ? "is-invalid" : ""}`}
                     value={form.marqueId}
                     onChange={(e) => set("marqueId", e.target.value)}
                     style={{ height: 42, background: "#fff" }}
@@ -1754,20 +1866,24 @@ export default function AdminProduits() {
                       <option key={m.id} value={m.id}>{m.nom}</option>
                     ))}
                   </select>
+                  {fieldErrors.marqueId && <div className="bs-field-error">{fieldErrors.marqueId}</div>}
                 </div>
               )}
             </div>
 
             {/* SÉLECTEUR DYNAMIQUE DE MODÈLES DE TÉLÉPHONES COMPATIBLES */}
-            <div style={{
+            <div data-field="modelesCompatibles" style={{
               background: "var(--paper)",
-              border: "1.5px solid var(--line)",
+              border: `1.5px solid ${fieldErrors.modelesCompatibles ? "#ef4444" : "var(--line)"}`,
               borderRadius: 14,
               padding: 16,
               display: "flex",
               flexDirection: "column",
               gap: 12
             }}>
+              {fieldErrors.modelesCompatibles && (
+                <div className="bs-field-error" style={{ marginTop: 0 }}>{fieldErrors.modelesCompatibles}</div>
+              )}
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
                 <div>
                   <label style={{ fontWeight: 800, fontSize: 14, color: "var(--forest-dark)", display: "flex", alignItems: "center", gap: 8, margin: 0 }}>
@@ -1947,15 +2063,14 @@ export default function AdminProduits() {
             </div>
 
             <div className="bs-form-row-3">
-              <div className="bs-input-group">
+              <div className="bs-input-group" data-field="categoryId">
                 <label>Catégorie *</label>
                 <select
-                  className="bs-select"
-                  required
+                  className={`bs-select ${fieldErrors.categoryId ? "is-invalid" : ""}`}
                   value={form.categoryId}
                   onChange={(e) => {
                     const catId = Number(e.target.value);
-                    set("categoryId", catId);
+                    set("categoryId", e.target.value ? catId : "");
                     const availableForCat = familles.filter(f => Number(f.categoryId) === catId);
                     if (availableForCat.length > 0 && !availableForCat.some(f => f.nom === form.famille)) {
                       set("famille", availableForCat[0].nom);
@@ -1967,13 +2082,13 @@ export default function AdminProduits() {
                     <option key={c.id} value={c.id}>{c.nom}</option>
                   ))}
                 </select>
+                {fieldErrors.categoryId && <div className="bs-field-error">{fieldErrors.categoryId}</div>}
               </div>
 
-              <div className="bs-input-group">
+              <div className="bs-input-group" data-field="famille">
                 <label>Sous-catégorie *</label>
                 <select
-                  className="bs-select"
-                  required
+                  className={`bs-select ${fieldErrors.famille ? "is-invalid" : ""}`}
                   value={form.famille}
                   onChange={(e) => set("famille", e.target.value)}
                 >
@@ -1987,12 +2102,13 @@ export default function AdminProduits() {
                     <option value={form.famille}>{form.famille}</option>
                   )}
                 </select>
+                {fieldErrors.famille && <div className="bs-field-error">{fieldErrors.famille}</div>}
               </div>
 
-              <div className="bs-input-group">
+              <div className="bs-input-group" data-field="unite">
                 <label>Unité de vente *</label>
                 <select
-                  className="bs-select"
+                  className={`bs-select ${fieldErrors.unite ? "is-invalid" : ""}`}
                   value={form.unite}
                   onChange={(e) => set("unite", e.target.value)}
                 >
@@ -2006,6 +2122,7 @@ export default function AdminProduits() {
                     <option value={form.unite}>{form.unite}</option>
                   )}
                 </select>
+                {fieldErrors.unite && <div className="bs-field-error">{fieldErrors.unite}</div>}
               </div>
             </div>
 
@@ -2121,12 +2238,12 @@ export default function AdminProduits() {
                       Le prix en gros s'applique automatiquement au client dès qu'il atteint ce nombre de pièces pour ce produit.
                     </div>
                   </div>
-                  <div style={{ width: 210 }}>
+                  <div style={{ width: 210 }} data-field="quantiteMinGros">
                     <label style={{ display: "block", fontSize: 11.5, fontWeight: 700, color: "var(--muted)", marginBottom: 4 }}>
                       À partir de combien de pièces ?
                     </label>
                     <input
-                      className="bs-input"
+                      className={`bs-input ${fieldErrors.quantiteMinGros ? "is-invalid" : ""}`}
                       type="number"
                       min="2"
                       step="1"
@@ -2134,6 +2251,7 @@ export default function AdminProduits() {
                       value={form.quantiteMinGros}
                       onChange={(e) => set("quantiteMinGros", e.target.value)}
                     />
+                    {fieldErrors.quantiteMinGros && <div className="bs-field-error">{fieldErrors.quantiteMinGros}</div>}
                   </div>
                 </div>
               </div>
@@ -2243,30 +2361,38 @@ export default function AdminProduits() {
                       )}
                     </div>
                     <div className="bs-form-row-3">
-                      <div className="bs-input-group">
+                      <div className="bs-input-group" data-field={`prix_${code}`}>
                         <label>Prix Vente ({code}) {isFirst ? "*" : ""}</label>
                         <input
-                          className="bs-input"
+                          className={`bs-input ${fieldErrors[`prix_${code}`] ? "is-invalid" : ""}`}
                           type="number"
                           step="any"
-                          required={isFirst}
                           placeholder={`ex: ${code === "EUR" || code === "USD" ? "29.90" : "6500"}`}
                           value={currentNormal}
-                          onChange={(e) => handleNormalChange(e.target.value)}
+                          onChange={(e) => {
+                            clearFieldError(`prix_${code}`);
+                            clearFieldError(`prixPromo_${code}`);
+                            handleNormalChange(e.target.value);
+                          }}
                         />
+                        {fieldErrors[`prix_${code}`] && <div className="bs-field-error">{fieldErrors[`prix_${code}`]}</div>}
                       </div>
 
-                      <div className="bs-input-group">
+                      <div className="bs-input-group" data-field={`prixPromo_${code}`}>
                         <label>Prix Promo ({code})</label>
                         <input
-                          className="bs-input"
+                          className={`bs-input ${fieldErrors[`prixPromo_${code}`] ? "is-invalid" : ""}`}
                           type="number"
                           step="any"
                           disabled={!form.enPromo}
                           placeholder={`ex: ${code === "EUR" || code === "USD" ? "24.90" : "5500"}`}
                           value={currentPromo}
-                          onChange={(e) => handlePromoChange(e.target.value)}
+                          onChange={(e) => {
+                            clearFieldError(`prixPromo_${code}`);
+                            handlePromoChange(e.target.value);
+                          }}
                         />
+                        {fieldErrors[`prixPromo_${code}`] && <div className="bs-field-error">{fieldErrors[`prixPromo_${code}`]}</div>}
                       </div>
 
                       <div className="bs-input-group">
@@ -2287,29 +2413,38 @@ export default function AdminProduits() {
 
                     {/* LIGNE TARIF EN GROS POUR CETTE DEVISE */}
                     <div className="bs-form-row-3" style={{ marginTop: 10 }}>
-                      <div className="bs-input-group">
+                      <div className="bs-input-group" data-field={`prixGros_${code}`}>
                         <label>Prix en Gros ({code}) {form.quantiteMinGros ? `(dès ${form.quantiteMinGros} pcs)` : ""}</label>
                         <input
-                          className="bs-input"
+                          className={`bs-input ${fieldErrors[`prixGros_${code}`] ? "is-invalid" : ""}`}
                           type="number"
                           step="any"
                           placeholder={`ex: ${code === "EUR" || code === "USD" ? "19.90" : "400"}`}
                           value={currentGros}
-                          onChange={(e) => handleGrosChange(e.target.value)}
+                          onChange={(e) => {
+                            clearFieldError(`prixGros_${code}`);
+                            clearFieldError("quantiteMinGros");
+                            handleGrosChange(e.target.value);
+                          }}
                         />
+                        {fieldErrors[`prixGros_${code}`] && <div className="bs-field-error">{fieldErrors[`prixGros_${code}`]}</div>}
                       </div>
 
-                      <div className="bs-input-group">
+                      <div className="bs-input-group" data-field={`prixPromoGros_${code}`}>
                         <label>Prix Promo Gros ({code})</label>
                         <input
-                          className="bs-input"
+                          className={`bs-input ${fieldErrors[`prixPromoGros_${code}`] ? "is-invalid" : ""}`}
                           type="number"
                           step="any"
                           disabled={!form.enPromo}
                           placeholder={form.enPromo ? "Calculé auto selon % détail (modifiable)" : "Activez la promo"}
                           value={currentPromoGros}
-                          onChange={(e) => handlePromoGrosChange(e.target.value)}
+                          onChange={(e) => {
+                            clearFieldError(`prixPromoGros_${code}`);
+                            handlePromoGrosChange(e.target.value);
+                          }}
                         />
+                        {fieldErrors[`prixPromoGros_${code}`] && <div className="bs-field-error">{fieldErrors[`prixPromoGros_${code}`]}</div>}
                       </div>
 
                       <div className="bs-input-group">
@@ -2335,27 +2470,34 @@ export default function AdminProduits() {
             </div>
 
             <div className="bs-form-row-2">
-              <div className="bs-input-group">
+              <div className="bs-input-group" data-field="stock">
                 <label>Stock disponible</label>
                 <input
-                  className="bs-input"
+                  className={`bs-input ${fieldErrors.stock ? "is-invalid" : ""}`}
                   type="number"
                   placeholder="ex: 50"
                   value={form.stock}
-                  onChange={(e) => set("stock", e.target.value)}
+                  onChange={(e) => {
+                    set("stock", e.target.value);
+                    clearFieldError("couleurs");
+                    clearFieldError("senteurs");
+                    clearFieldError("modelesCompatibles");
+                  }}
                 />
+                {fieldErrors.stock && <div className="bs-field-error">{fieldErrors.stock}</div>}
               </div>
 
-              <div className="bs-input-group">
+              <div className="bs-input-group" data-field="coutAchat">
                 <label>Coût d'achat unitaire</label>
                 <input
-                  className="bs-input"
+                  className={`bs-input ${fieldErrors.coutAchat ? "is-invalid" : ""}`}
                   type="number"
                   step="0.01"
                   placeholder="ex: 8500 (laisser vide ou 0 si non acheté)"
                   value={form.coutAchat}
                   onChange={(e) => set("coutAchat", e.target.value)}
                 />
+                {fieldErrors.coutAchat && <div className="bs-field-error">{fieldErrors.coutAchat}</div>}
                 <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 4 }}>
                   Si vide ou égal à 0, le produit s'affiche sur le site mais n'est pas compté dans la valeur en stock.
                 </div>
@@ -2573,15 +2715,18 @@ export default function AdminProduits() {
             />
 
             {/* SECTION VARIANTES DE COULEURS */}
-            <div style={{
+            <div data-field="couleurs" style={{
               background: "var(--paper)",
-              border: "1.5px solid var(--line)",
+              border: `1.5px solid ${fieldErrors.couleurs ? "#ef4444" : "var(--line)"}`,
               borderRadius: 14,
               padding: 16,
               display: "flex",
               flexDirection: "column",
               gap: 12
             }}>
+              {fieldErrors.couleurs && (
+                <div className="bs-field-error" style={{ marginTop: 0 }}>{fieldErrors.couleurs}</div>
+              )}
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
                 <div>
                   <label style={{ fontWeight: 800, fontSize: 14, color: "var(--forest-dark)", display: "flex", alignItems: "center", gap: 8, margin: 0 }}>
@@ -2789,15 +2934,18 @@ export default function AdminProduits() {
             </div>
 
             {/* SECTION VARIANTES DE SENTEURS / FRAGRANCES (POUR PARFUMS, COSMETIQUES, ETC.) */}
-            <div style={{
+            <div data-field="senteurs" style={{
               background: "var(--paper)",
-              border: "1.5px solid var(--line)",
+              border: `1.5px solid ${fieldErrors.senteurs ? "#ef4444" : "var(--line)"}`,
               borderRadius: 14,
               padding: 16,
               display: "flex",
               flexDirection: "column",
               gap: 12
             }}>
+              {fieldErrors.senteurs && (
+                <div className="bs-field-error" style={{ marginTop: 0 }}>{fieldErrors.senteurs}</div>
+              )}
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
                 <div>
                   <label style={{ fontWeight: 800, fontSize: 14, color: "var(--forest-dark)", display: "flex", alignItems: "center", gap: 8, margin: 0 }}>
@@ -3094,7 +3242,6 @@ export default function AdminProduits() {
                 type="submit"
                 className="bs-btn-primary"
                 style={{ flex: 2 }}
-                disabled={!form.nom || !form.categoryId}
               >
                 {editingId ? "Enregistrer les modifications" : "Créer le produit"}
               </button>

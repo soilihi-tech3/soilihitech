@@ -6,17 +6,9 @@ import {
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext.jsx";
 import api from "../../api.js";
+import { COUNTRIES, getCountryPhoneRule, validatePhoneByCountry } from "../../utils/countries.js";
 
 const OTP_LENGTH = 6;
-
-const COUNTRY_CODES = [
-  { flag: "🇰🇲", code: "+269", label: "Comores (+269)" },
-  { flag: "🇸🇳", code: "+221", label: "Sénégal (+221)" },
-  { flag: "🇫🇷", code: "+33", label: "France (+33)" },
-  { flag: "🇾🇹", code: "+262", label: "Mayotte (+262)" },
-  { flag: "🇲🇬", code: "+261", label: "Madagascar (+261)" },
-  { flag: "🌍", code: "+", label: "Autre (+)" }
-];
 
 const GOOGLE_CLIENT_ID =
   import.meta.env.VITE_GOOGLE_CLIENT_ID ||
@@ -57,16 +49,21 @@ export default function Login({ defaultMode }) {
   const [loginForm, setLoginForm] = useState({ identifiant: "", motDePasse: "" });
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginErreur, setLoginErreur] = useState("");
+  const [loginFieldErrors, setLoginFieldErrors] = useState({});
   const [loginLoading, setLoginLoading] = useState(false);
 
   // ─── SIGNUP STATE ───
   const [signupForm, setSignupForm] = useState({ nom: "", email: "", motDePasse: "" });
-  const [indicatif, setIndicatif] = useState("+269");
+  const [countryCode, setCountryCode] = useState("KM");
   const [nationalPhone, setNationalPhone] = useState("");
   const [showSignupPassword, setShowSignupPassword] = useState(false);
   const [signupErreur, setSignupErreur] = useState("");
+  const [signupFieldErrors, setSignupFieldErrors] = useState({});
   const [signupSucces, setSignupSucces] = useState("");
   const [signupLoading, setSignupLoading] = useState(false);
+
+  const selectedSignupCountry = COUNTRIES.find((c) => c.code === countryCode) || COUNTRIES[0];
+  const signupPhoneRule = getCountryPhoneRule(selectedSignupCountry);
 
   // ─── OTP STATE (SI REQUIS) ───
   const [signupStep, setSignupStep] = useState(1); // 1 = formulaire, 2 = otp
@@ -190,6 +187,18 @@ export default function Login({ defaultMode }) {
   async function onSubmitLogin(e) {
     e.preventDefault();
     setLoginErreur("");
+    const errors = {};
+    if (!loginForm.identifiant.trim()) {
+      errors.identifiant = "Veuillez saisir votre numéro de téléphone ou adresse e-mail.";
+    }
+    if (!loginForm.motDePasse) {
+      errors.motDePasse = "Veuillez saisir votre mot de passe.";
+    }
+    if (Object.keys(errors).length > 0) {
+      setLoginFieldErrors(errors);
+      return;
+    }
+    setLoginFieldErrors({});
     setLoginLoading(true);
     try {
       const user = await login(loginForm.identifiant, loginForm.motDePasse);
@@ -213,26 +222,43 @@ export default function Login({ defaultMode }) {
     setSignupErreur("");
     setSignupSucces("");
 
-    const fullPhone = nationalPhone.trim().startsWith("+") 
-      ? nationalPhone.trim() 
-      : `${indicatif}${nationalPhone.trim().replace(/^0+/, "")}`;
+    const errors = {};
+    const cleanNom = signupForm.nom.trim();
+    const cleanEmail = signupForm.email.trim();
+    const phoneCheck = validatePhoneByCountry(selectedSignupCountry, nationalPhone);
 
-    if (!nationalPhone.trim()) {
-      setSignupErreur("Veuillez renseigner votre numéro de téléphone mobile.");
+    if (!cleanNom || cleanNom.length < 2) {
+      errors.nom = "Veuillez saisir votre nom complet (au moins 2 caractères).";
+    }
+    if (!phoneCheck.valid) {
+      errors.telephone = phoneCheck.error;
+    }
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      errors.email = "Adresse e-mail invalide (ex: nom@exemple.com).";
+    }
+    if (!signupForm.motDePasse || signupForm.motDePasse.length < 8) {
+      errors.motDePasse = "Le mot de passe doit contenir au moins 8 caractères.";
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setSignupFieldErrors(errors);
       return;
     }
+    setSignupFieldErrors({});
+
+    const fullPhone = phoneCheck.fullPhone;
 
     setSignupLoading(true);
     try {
       const res = await register(
-        signupForm.nom.trim(),
-        signupForm.email.trim() || undefined,
+        cleanNom,
+        cleanEmail || undefined,
         fullPhone,
         signupForm.motDePasse
       );
 
       if (res?.requireOtp) {
-        setTargetContact({ email: res.email || signupForm.email, telephone: res.telephone || fullPhone });
+        setTargetContact({ email: res.email || cleanEmail, telephone: res.telephone || fullPhone });
         setSignupStep(2);
         setTimeLeft(900);
         setSignupSucces("Code OTP envoyé ! Saisissez les 6 chiffres reçus.");
@@ -675,6 +701,31 @@ export default function Login({ defaultMode }) {
         }
         .bs-dual-forgot:hover { text-decoration: underline; }
 
+        .bs-dual-fl.has-error input,
+        .bs-dual-cc.has-error select {
+          border-color: #DC2626 !important;
+          background: #FEF2F2 !important;
+        }
+        .bs-dual-field-error {
+          font-size: 12px;
+          font-weight: 600;
+          color: #DC2626;
+          margin-top: 5px;
+          display: flex;
+          align-items: center;
+          gap: 5px;
+          line-height: 1.3;
+        }
+        .bs-dual-phone-counter {
+          position: absolute;
+          right: 12px;
+          top: 50%;
+          transform: translateY(-50%);
+          font-size: 11px;
+          font-weight: 700;
+          pointer-events: none;
+        }
+
         /* Bouton principal avec shimmer */
         .bs-dual-btn {
           position: relative;
@@ -1005,86 +1056,133 @@ export default function Login({ defaultMode }) {
                 )}
 
                 {/* Nom complet */}
-                <div className="bs-dual-fl">
-                  <input
-                    id="s_nom"
-                    type="text"
-                    placeholder=" "
-                    autoComplete="name"
-                    required
-                    value={signupForm.nom}
-                    onChange={(e) => setSignupForm({ ...signupForm, nom: e.target.value })}
-                  />
-                  <label htmlFor="s_nom">Nom complet *</label>
-                  <span className="bs-dual-ic"><User size={18} /></span>
+                <div>
+                  <div className={`bs-dual-fl ${signupFieldErrors.nom ? "has-error" : ""}`}>
+                    <input
+                      id="s_nom"
+                      type="text"
+                      placeholder=" "
+                      autoComplete="name"
+                      value={signupForm.nom}
+                      onChange={(e) => {
+                        setSignupForm({ ...signupForm, nom: e.target.value });
+                        if (signupFieldErrors.nom) setSignupFieldErrors((p) => ({ ...p, nom: "" }));
+                      }}
+                    />
+                    <label htmlFor="s_nom">Nom complet *</label>
+                    <span className="bs-dual-ic"><User size={18} /></span>
+                  </div>
+                  {signupFieldErrors.nom && (
+                    <div className="bs-dual-field-error"><AlertCircle size={13} /> {signupFieldErrors.nom}</div>
+                  )}
                 </div>
 
-                {/* Téléphone mobile avec indicatif pays */}
-                <div className="bs-dual-phone">
-                  <div className="bs-dual-cc">
-                    <select
-                      aria-label="Indicatif pays"
-                      value={indicatif}
-                      onChange={(e) => setIndicatif(e.target.value)}
-                    >
-                      {COUNTRY_CODES.map((c) => (
-                        <option key={c.code} value={c.code}>
-                          {c.flag} {c.code}
-                        </option>
-                      ))}
-                    </select>
+                {/* Téléphone mobile avec indicatif pays & limite stricte de chiffres */}
+                <div>
+                  <div className="bs-dual-phone">
+                    <div className={`bs-dual-cc ${signupFieldErrors.telephone ? "has-error" : ""}`}>
+                      <select
+                        aria-label="Indicatif pays"
+                        value={countryCode}
+                        onChange={(e) => {
+                          const nextCode = e.target.value;
+                          const nextCountry = COUNTRIES.find((c) => c.code === nextCode) || COUNTRIES[0];
+                          setCountryCode(nextCode);
+                          setNationalPhone((prev) => prev.replace(/[^0-9]/g, "").slice(0, nextCountry.maxDigits || 12));
+                          if (signupFieldErrors.telephone) setSignupFieldErrors((p) => ({ ...p, telephone: "" }));
+                        }}
+                      >
+                        {COUNTRIES.map((c) => (
+                          <option key={c.code} value={c.code}>
+                            {c.flag} {c.dialCode} ({c.name})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className={`bs-dual-fl ${signupFieldErrors.telephone ? "has-error" : ""}`}>
+                      <input
+                        id="s_phone"
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={signupPhoneRule.maxDigits}
+                        placeholder=" "
+                        autoComplete="tel-national"
+                        value={nationalPhone}
+                        onChange={(e) => {
+                          const onlyDigits = e.target.value.replace(/[^0-9]/g, "").slice(0, signupPhoneRule.maxDigits);
+                          setNationalPhone(onlyDigits);
+                          if (signupFieldErrors.telephone) setSignupFieldErrors((p) => ({ ...p, telephone: "" }));
+                        }}
+                        style={{ paddingRight: 48 }}
+                      />
+                      <label htmlFor="s_phone">
+                        WhatsApp ({signupPhoneRule.minDigits === signupPhoneRule.maxDigits ? `${signupPhoneRule.maxDigits} ch.` : `${signupPhoneRule.minDigits}-${signupPhoneRule.maxDigits} ch.`}) *
+                      </label>
+                      <span
+                        className="bs-dual-phone-counter"
+                        style={{
+                          color: nationalPhone.length >= signupPhoneRule.minDigits && nationalPhone.length <= signupPhoneRule.maxDigits ? "#16A34A" : "var(--muted)"
+                        }}
+                      >
+                        {nationalPhone.length}/{signupPhoneRule.maxDigits}
+                      </span>
+                    </div>
                   </div>
-                  <div className="bs-dual-fl">
-                    <input
-                      id="s_phone"
-                      type="tel"
-                      inputMode="tel"
-                      placeholder=" "
-                      autoComplete="tel-national"
-                      required
-                      value={nationalPhone}
-                      onChange={(e) => setNationalPhone(e.target.value)}
-                    />
-                    <label htmlFor="s_phone">Téléphone mobile *</label>
-                  </div>
+                  {signupFieldErrors.telephone && (
+                    <div className="bs-dual-field-error"><AlertCircle size={13} /> {signupFieldErrors.telephone}</div>
+                  )}
                 </div>
 
                 {/* E-mail optionnel */}
-                <div className="bs-dual-fl">
-                  <input
-                    id="s_email"
-                    type="email"
-                    placeholder=" "
-                    autoComplete="email"
-                    value={signupForm.email}
-                    onChange={(e) => setSignupForm({ ...signupForm, email: e.target.value })}
-                  />
-                  <label htmlFor="s_email">E-mail (optionnel)</label>
-                  <span className="bs-dual-ic"><Mail size={18} /></span>
+                <div>
+                  <div className={`bs-dual-fl ${signupFieldErrors.email ? "has-error" : ""}`}>
+                    <input
+                      id="s_email"
+                      type="email"
+                      placeholder=" "
+                      autoComplete="email"
+                      value={signupForm.email}
+                      onChange={(e) => {
+                        setSignupForm({ ...signupForm, email: e.target.value });
+                        if (signupFieldErrors.email) setSignupFieldErrors((p) => ({ ...p, email: "" }));
+                      }}
+                    />
+                    <label htmlFor="s_email">E-mail (optionnel)</label>
+                    <span className="bs-dual-ic"><Mail size={18} /></span>
+                  </div>
+                  {signupFieldErrors.email && (
+                    <div className="bs-dual-field-error"><AlertCircle size={13} /> {signupFieldErrors.email}</div>
+                  )}
                 </div>
 
                 {/* Mot de passe */}
-                <div className="bs-dual-fl">
-                  <input
-                    id="s_pwd"
-                    type={showSignupPassword ? "text" : "password"}
-                    placeholder=" "
-                    minLength={8}
-                    autoComplete="new-password"
-                    required
-                    value={signupForm.motDePasse}
-                    onChange={(e) => setSignupForm({ ...signupForm, motDePasse: e.target.value })}
-                  />
-                  <label htmlFor="s_pwd">Mot de passe (8 car. min.) *</label>
-                  <span className="bs-dual-ic"><Lock size={18} /></span>
-                  <button
-                    type="button"
-                    className="bs-dual-eye"
-                    aria-label={showSignupPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
-                    onClick={() => setShowSignupPassword(!showSignupPassword)}
-                  >
-                    {showSignupPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                  </button>
+                <div>
+                  <div className={`bs-dual-fl ${signupFieldErrors.motDePasse ? "has-error" : ""}`}>
+                    <input
+                      id="s_pwd"
+                      type={showSignupPassword ? "text" : "password"}
+                      placeholder=" "
+                      autoComplete="new-password"
+                      value={signupForm.motDePasse}
+                      onChange={(e) => {
+                        setSignupForm({ ...signupForm, motDePasse: e.target.value });
+                        if (signupFieldErrors.motDePasse) setSignupFieldErrors((p) => ({ ...p, motDePasse: "" }));
+                      }}
+                    />
+                    <label htmlFor="s_pwd">Mot de passe (8 car. min.) *</label>
+                    <span className="bs-dual-ic"><Lock size={18} /></span>
+                    <button
+                      type="button"
+                      className="bs-dual-eye"
+                      aria-label={showSignupPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
+                      onClick={() => setShowSignupPassword(!showSignupPassword)}
+                    >
+                      {showSignupPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
+                  {signupFieldErrors.motDePasse && (
+                    <div className="bs-dual-field-error"><AlertCircle size={13} /> {signupFieldErrors.motDePasse}</div>
+                  )}
                 </div>
 
                 <button className="bs-dual-btn" type="submit" disabled={signupLoading || googleLoading}>
@@ -1223,41 +1321,55 @@ export default function Login({ defaultMode }) {
               )}
 
               {/* Téléphone ou e-mail */}
-              <div className="bs-dual-fl">
-                <input
-                  id="l_identifiant"
-                  type="text"
-                  placeholder=" "
-                  autoComplete="username"
-                  required
-                  value={loginForm.identifiant}
-                  onChange={(e) => setLoginForm({ ...loginForm, identifiant: e.target.value })}
-                />
-                <label htmlFor="l_identifiant">Téléphone ou adresse e-mail</label>
-                <span className="bs-dual-ic"><Mail size={18} /></span>
+              <div>
+                <div className={`bs-dual-fl ${loginFieldErrors.identifiant ? "has-error" : ""}`}>
+                  <input
+                    id="l_identifiant"
+                    type="text"
+                    placeholder=" "
+                    autoComplete="username"
+                    value={loginForm.identifiant}
+                    onChange={(e) => {
+                      setLoginForm({ ...loginForm, identifiant: e.target.value });
+                      if (loginFieldErrors.identifiant) setLoginFieldErrors((p) => ({ ...p, identifiant: "" }));
+                    }}
+                  />
+                  <label htmlFor="l_identifiant">Téléphone ou adresse e-mail</label>
+                  <span className="bs-dual-ic"><Mail size={18} /></span>
+                </div>
+                {loginFieldErrors.identifiant && (
+                  <div className="bs-dual-field-error"><AlertCircle size={13} /> {loginFieldErrors.identifiant}</div>
+                )}
               </div>
 
               {/* Mot de passe */}
-              <div className="bs-dual-fl">
-                <input
-                  id="l_pwd"
-                  type={showLoginPassword ? "text" : "password"}
-                  placeholder=" "
-                  autoComplete="current-password"
-                  required
-                  value={loginForm.motDePasse}
-                  onChange={(e) => setLoginForm({ ...loginForm, motDePasse: e.target.value })}
-                />
-                <label htmlFor="l_pwd">Mot de passe</label>
-                <span className="bs-dual-ic"><Lock size={18} /></span>
-                <button
-                  type="button"
-                  className="bs-dual-eye"
-                  aria-label={showLoginPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
-                  onClick={() => setShowLoginPassword(!showLoginPassword)}
-                >
-                  {showLoginPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
+              <div>
+                <div className={`bs-dual-fl ${loginFieldErrors.motDePasse ? "has-error" : ""}`}>
+                  <input
+                    id="l_pwd"
+                    type={showLoginPassword ? "text" : "password"}
+                    placeholder=" "
+                    autoComplete="current-password"
+                    value={loginForm.motDePasse}
+                    onChange={(e) => {
+                      setLoginForm({ ...loginForm, motDePasse: e.target.value });
+                      if (loginFieldErrors.motDePasse) setLoginFieldErrors((p) => ({ ...p, motDePasse: "" }));
+                    }}
+                  />
+                  <label htmlFor="l_pwd">Mot de passe</label>
+                  <span className="bs-dual-ic"><Lock size={18} /></span>
+                  <button
+                    type="button"
+                    className="bs-dual-eye"
+                    aria-label={showLoginPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
+                    onClick={() => setShowLoginPassword(!showLoginPassword)}
+                  >
+                    {showLoginPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
+                {loginFieldErrors.motDePasse && (
+                  <div className="bs-dual-field-error"><AlertCircle size={13} /> {loginFieldErrors.motDePasse}</div>
+                )}
               </div>
 
               <button

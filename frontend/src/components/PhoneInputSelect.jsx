@@ -1,26 +1,21 @@
 import React, { useState, useRef, useEffect } from "react";
 import { ChevronDown, Search } from "lucide-react";
-import { COUNTRIES } from "../utils/countries";
+import { COUNTRIES, findCountryByPhone } from "../utils/countries";
 
-export default function PhoneInputSelect({ value, onChange, defaultCountryCode = "KM", placeholder = "330 00 00" }) {
-  const [selectedCountry, setSelectedCountry] = useState(() => {
-    // Si la valeur actuelle commence par une clé connue, la détecter
-    if (value && value.startsWith("+")) {
-      const match = COUNTRIES.find((c) => value.startsWith(c.dialCode));
-      if (match) return match;
-    }
-    return COUNTRIES.find((c) => c.code === defaultCountryCode) || COUNTRIES[0];
-  });
+export default function PhoneInputSelect({ value, onChange, defaultCountryCode = "KM", placeholder, hasError = false }) {
+  const [selectedCountry, setSelectedCountry] = useState(() => findCountryByPhone(value, defaultCountryCode));
 
   const [phoneNumber, setPhoneNumber] = useState(() => {
     if (!value) return "";
-    if (value.startsWith("+")) {
-      const match = COUNTRIES.find((c) => value.startsWith(c.dialCode));
-      if (match) {
-        return value.replace(match.dialCode, "").trim();
+    const str = String(value).trim();
+    if (str.startsWith("+")) {
+      const match = findCountryByPhone(str, defaultCountryCode);
+      const compact = str.replace(/\s+/g, "");
+      if (match && compact.startsWith(match.dialCode)) {
+        return compact.slice(match.dialCode.length).replace(/[^0-9]/g, "");
       }
     }
-    return value;
+    return str.replace(/[^0-9]/g, "");
   });
 
   const [isOpen, setIsOpen] = useState(false);
@@ -29,22 +24,24 @@ export default function PhoneInputSelect({ value, onChange, defaultCountryCode =
 
   // Synchroniser avec les changements de props externes
   useEffect(() => {
-    if (!value) {
+    if (!value || value === "non_renseigne") {
       setPhoneNumber("");
       return;
     }
-    if (value.startsWith("+")) {
-      const match = COUNTRIES.find((c) => value.startsWith(c.dialCode));
-      if (match) {
-        setSelectedCountry(match);
-        setPhoneNumber(value.replace(match.dialCode, "").trim());
+    const str = String(value).trim();
+    if (str.startsWith("+")) {
+      const match = findCountryByPhone(str, defaultCountryCode);
+      setSelectedCountry(match);
+      const compact = str.replace(/\s+/g, "");
+      if (compact.startsWith(match.dialCode)) {
+        setPhoneNumber(compact.slice(match.dialCode.length).replace(/[^0-9]/g, ""));
       } else {
-        setPhoneNumber(value);
+        setPhoneNumber(compact.replace(/[^0-9]/g, ""));
       }
     } else {
-      setPhoneNumber(value);
+      setPhoneNumber(str.replace(/[^0-9]/g, ""));
     }
-  }, [value]);
+  }, [value, defaultCountryCode]);
 
   // Fermer le dropdown si on clique en dehors
   useEffect(() => {
@@ -61,16 +58,18 @@ export default function PhoneInputSelect({ value, onChange, defaultCountryCode =
     setSelectedCountry(country);
     setIsOpen(false);
     setSearch("");
-    const cleanNum = phoneNumber.trim().replace(/^0+/, "");
+    const maxLen = country.maxDigits || 12;
+    const cleanNum = phoneNumber.replace(/[^0-9]/g, "").slice(0, maxLen);
+    setPhoneNumber(cleanNum);
     const full = cleanNum ? `${country.dialCode} ${cleanNum}` : "";
     onChange(full);
   }
 
   function handleNumberChange(e) {
-    const raw = e.target.value.replace(/[^0-9]/g, "");
+    const maxLen = selectedCountry.maxDigits || 12;
+    const raw = e.target.value.replace(/[^0-9]/g, "").slice(0, maxLen);
     setPhoneNumber(raw);
-    const cleanNum = raw.trim().replace(/^0+/, "");
-    const full = cleanNum ? `${selectedCountry.dialCode} ${cleanNum}` : "";
+    const full = raw ? `${selectedCountry.dialCode} ${raw}` : "";
     onChange(full);
   }
 
@@ -81,49 +80,79 @@ export default function PhoneInputSelect({ value, onChange, defaultCountryCode =
       c.code.toLowerCase().includes(search.toLowerCase())
   );
 
+  const maxDigits = selectedCountry.maxDigits || 12;
+  const minDigits = selectedCountry.minDigits || 6;
+  const resolvedPlaceholder = placeholder || selectedCountry.example || "Numéro sans indicatif";
+
   return (
-    <div style={{ display: "flex", gap: 6, width: "100%", position: "relative" }} ref={dropdownRef}>
-      {/* Bouton Sélecteur de pays avec drapeau et indicatif */}
-      <button
-        type="button"
-        onClick={() => setIsOpen(!isOpen)}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          padding: "10px 12px",
-          background: "var(--paper)",
-          border: "1.5px solid var(--line)",
-          borderRadius: "var(--radius-md)",
-          fontSize: 14,
-          fontWeight: 700,
-          color: "var(--ink)",
-          cursor: "pointer",
-          whiteSpace: "nowrap",
-          minWidth: 105,
-          justifyContent: "space-between"
-        }}
-      >
-        <span>
-          {selectedCountry.flag} {selectedCountry.dialCode}
-        </span>
-        <ChevronDown size={14} color="var(--muted)" />
-      </button>
+    <div style={{ width: "100%", position: "relative" }} ref={dropdownRef}>
+      <div className="bs-phone-select-row">
+        {/* Bouton Sélecteur de pays avec drapeau et indicatif */}
+        <button
+          type="button"
+          className="bs-phone-country-btn"
+          onClick={() => setIsOpen(!isOpen)}
+          style={{
+            borderColor: hasError ? "#DC2626" : undefined
+          }}
+        >
+          <span>
+            {selectedCountry.flag} {selectedCountry.dialCode}
+          </span>
+          <ChevronDown size={14} color="var(--muted)" />
+        </button>
+
+        {/* Input du numéro de téléphone */}
+        <div style={{ flex: 1, minWidth: 0, position: "relative", display: "flex", alignItems: "center" }}>
+          <input
+            type="tel"
+            inputMode="numeric"
+            maxLength={maxDigits}
+            placeholder={resolvedPlaceholder}
+            value={phoneNumber}
+            onChange={handleNumberChange}
+            onKeyDown={(e) => {
+              if (!/[0-9]/.test(e.key) && !["Backspace", "Delete", "ArrowLeft", "ArrowRight", "Tab", "Enter"].includes(e.key) && !e.ctrlKey && !e.metaKey) {
+                e.preventDefault();
+              }
+            }}
+            className={`bs-input ${hasError ? "is-invalid" : ""}`}
+            style={{
+              width: "100%",
+              paddingRight: 52,
+              background: "var(--paper)"
+            }}
+          />
+          <span
+            style={{
+              position: "absolute",
+              right: 10,
+              fontSize: 11,
+              fontWeight: 700,
+              color: phoneNumber.length >= minDigits && phoneNumber.length <= maxDigits ? "#16A34A" : "var(--muted)",
+              pointerEvents: "none"
+            }}
+          >
+            {phoneNumber.length}/{maxDigits}
+          </span>
+        </div>
+      </div>
 
       {/* Menu déroulant de recherche des pays */}
       {isOpen && (
         <div
+          className="bs-phone-dropdown"
           style={{
             position: "absolute",
             top: "calc(100% + 4px)",
             left: 0,
             zIndex: 9999,
-            width: 280,
+            width: "min(290px, calc(100vw - 44px))",
             maxHeight: 260,
-            background: "#ffffff",
+            background: "var(--card, #ffffff)",
             border: "1px solid var(--line)",
             borderRadius: "var(--radius-md)",
-            boxShadow: "0 10px 30px rgba(0,0,0,0.15)",
+            boxShadow: "0 10px 30px rgba(0,0,0,0.18)",
             overflow: "hidden",
             display: "flex",
             flexDirection: "column"
@@ -142,10 +171,12 @@ export default function PhoneInputSelect({ value, onChange, defaultCountryCode =
                 style={{
                   width: "100%",
                   padding: "6px 10px 6px 30px",
-                  fontSize: 12.5,
+                  fontSize: 13,
                   borderRadius: 6,
                   border: "1px solid var(--line)",
-                  outline: "none"
+                  outline: "none",
+                  background: "var(--card, #ffffff)",
+                  color: "var(--ink)"
                 }}
               />
             </div>
@@ -168,7 +199,7 @@ export default function PhoneInputSelect({ value, onChange, defaultCountryCode =
                     alignItems: "center",
                     justifyContent: "space-between",
                     width: "100%",
-                    padding: "8px 12px",
+                    padding: "9px 12px",
                     background: selectedCountry.code === c.code ? "var(--forest-light)" : "transparent",
                     border: "none",
                     textAlign: "left",
@@ -177,52 +208,20 @@ export default function PhoneInputSelect({ value, onChange, defaultCountryCode =
                     color: "var(--ink)",
                     transition: "background 0.15s"
                   }}
-                  onMouseEnter={(e) => {
-                    if (selectedCountry.code !== c.code) e.currentTarget.style.background = "#f1f5f9";
-                  }}
-                  onMouseLeave={(e) => {
-                    if (selectedCountry.code !== c.code) e.currentTarget.style.background = "transparent";
-                  }}
                 >
                   <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <span style={{ fontSize: 16 }}>{c.flag}</span>
                     <span style={{ fontWeight: selectedCountry.code === c.code ? 700 : 500 }}>{c.name}</span>
                   </span>
-                  <span style={{ fontSize: 12, color: "var(--muted)", fontWeight: 700 }}>{c.dialCode}</span>
+                  <span style={{ fontSize: 12, color: "var(--muted)", fontWeight: 700 }}>
+                    {c.dialCode} ({c.maxDigits} ch.)
+                  </span>
                 </button>
               ))
             )}
           </div>
         </div>
       )}
-
-      {/* Input du numéro de téléphone */}
-      <div style={{ flex: 1, position: "relative", display: "flex", alignItems: "center" }}>
-        <input
-          type="tel"
-          inputMode="numeric"
-          placeholder={placeholder}
-          required
-          value={phoneNumber}
-          onChange={handleNumberChange}
-          onKeyDown={(e) => {
-            if (!/[0-9]/.test(e.key) && !["Backspace", "Delete", "ArrowLeft", "ArrowRight", "Tab", "Enter"].includes(e.key) && !e.ctrlKey && !e.metaKey) {
-              e.preventDefault();
-            }
-          }}
-          style={{
-            width: "100%",
-            padding: "12px 14px",
-            border: "1.5px solid var(--line)",
-            borderRadius: "var(--radius-md)",
-            fontSize: 14,
-            fontFamily: "inherit",
-            outline: "none",
-            background: "var(--paper)",
-            boxSizing: "border-box"
-          }}
-        />
-      </div>
     </div>
   );
 }

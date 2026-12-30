@@ -1,13 +1,15 @@
 import React, { useState } from "react";
-import { X, User, Phone, MapPin, KeyRound, CheckCircle2, AlertCircle, LogOut } from "lucide-react";
+import { X, CheckCircle2, AlertCircle, LogOut } from "lucide-react";
 import api from "../api";
 import { useAuth } from "../context/AuthContext.jsx";
+import PhoneInputSelect from "./PhoneInputSelect.jsx";
+import { validateFullPhone } from "../utils/countries.js";
 
 export default function ProfileModal({ onClose }) {
-  const { user, logout } = useAuth();
+  const { user, logout, updateUser } = useAuth();
   const [form, setForm] = useState({
     nom: user?.nom || "",
-    telephone: user?.telephone || "",
+    telephone: user?.telephone && user.telephone !== "non_renseigne" ? user.telephone : "",
     adresse: user?.adresse || "",
     ancienMotDePasse: "",
     nouveauMotDePasse: ""
@@ -15,20 +17,41 @@ export default function ProfileModal({ onClose }) {
 
   const [message, setMessage] = useState("");
   const [erreur, setErreur] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
   const [loading, setLoading] = useState(false);
 
   async function handleSubmit(e) {
     e.preventDefault();
     setErreur("");
     setMessage("");
+
+    const errors = {};
+    if (!form.nom.trim() || form.nom.trim().length < 2) {
+      errors.nom = "Veuillez saisir votre nom complet.";
+    }
+    const phoneCheck = validateFullPhone(form.telephone, "KM");
+    if (!phoneCheck.valid) {
+      errors.telephone = phoneCheck.error;
+    }
+    if (form.nouveauMotDePasse && form.nouveauMotDePasse.trim().length < 6) {
+      errors.nouveauMotDePasse = "Le nouveau mot de passe doit contenir au moins 6 caractères.";
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      return;
+    }
+    setFieldErrors({});
     setLoading(true);
 
     try {
-      const res = await api.put("/auth/me", form);
+      const res = await api.put("/auth/me", {
+        ...form,
+        nom: form.nom.trim(),
+        telephone: phoneCheck.fullPhone
+      });
       setMessage("Votre profil a été mis à jour avec succès !");
-      const currentUser = JSON.parse(localStorage.getItem("user") || "{}");
-      const updatedUser = { ...currentUser, ...res.data.user };
-      localStorage.setItem("user", JSON.stringify(updatedUser));
+      if (updateUser) updateUser(res.data.user);
       setTimeout(() => {
         onClose();
       }, 1200);
@@ -51,23 +74,23 @@ export default function ProfileModal({ onClose }) {
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
-          background: "#fff", borderRadius: 20, padding: "28px 28px 24px",
+          background: "var(--card, #fff)", color: "var(--ink)", borderRadius: 20, padding: "24px 20px",
           maxWidth: 480, width: "100%", boxShadow: "0 12px 40px rgba(0,0,0,0.2)",
           maxHeight: "90vh", overflowY: "auto", boxSizing: "border-box"
         }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
             <div style={{
               width: 44, height: 44, borderRadius: "50%", background: "var(--forest)",
               color: "#fff", display: "flex", alignItems: "center", justifyContent: "center",
-              fontWeight: 800, fontSize: 18, boxShadow: "0 4px 12px rgba(34,75,53,0.25)"
+              fontWeight: 800, fontSize: 18, boxShadow: "0 4px 12px rgba(34,75,53,0.25)", flexShrink: 0
             }}>
               {user?.nom?.charAt(0).toUpperCase() || "U"}
             </div>
-            <div>
+            <div style={{ minWidth: 0 }}>
               <h3 style={{ margin: 0, fontSize: 18, color: "var(--forest-dark)" }}>Mon Profil</h3>
-              <div style={{ fontSize: 12.5, color: "var(--muted)" }}>{user?.email}</div>
+              <div style={{ fontSize: 12.5, color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis" }}>{user?.email}</div>
             </div>
           </div>
           <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--muted)", padding: 4 }}>
@@ -86,24 +109,31 @@ export default function ProfileModal({ onClose }) {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <form onSubmit={handleSubmit} noValidate style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", display: "block", marginBottom: 4 }}>Nom complet</label>
+            <label style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", display: "block", marginBottom: 4 }}>Nom complet *</label>
             <input
-              className="bs-input"
+              className={`bs-input ${fieldErrors.nom ? "is-invalid" : ""}`}
               value={form.nom}
-              onChange={(e) => setForm({ ...form, nom: e.target.value })}
+              onChange={(e) => {
+                setForm({ ...form, nom: e.target.value });
+                if (fieldErrors.nom) setFieldErrors((p) => ({ ...p, nom: "" }));
+              }}
             />
+            {fieldErrors.nom && <div className="bs-field-error"><AlertCircle size={13} /> {fieldErrors.nom}</div>}
           </div>
 
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", display: "block", marginBottom: 4 }}>Numéro de téléphone</label>
-            <input
-              className="bs-input"
-              placeholder="ex: +221 77 123 45 67"
+            <label style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", display: "block", marginBottom: 4 }}>Numéro WhatsApp / Téléphone *</label>
+            <PhoneInputSelect
               value={form.telephone}
-              onChange={(e) => setForm({ ...form, telephone: e.target.value })}
+              hasError={Boolean(fieldErrors.telephone)}
+              onChange={(val) => {
+                setForm({ ...form, telephone: val });
+                if (fieldErrors.telephone) setFieldErrors((p) => ({ ...p, telephone: "" }));
+              }}
             />
+            {fieldErrors.telephone && <div className="bs-field-error"><AlertCircle size={13} /> {fieldErrors.telephone}</div>}
           </div>
 
           <div>
@@ -135,18 +165,22 @@ export default function ProfileModal({ onClose }) {
             <label style={{ fontSize: 12, color: "var(--muted)", display: "block", marginBottom: 4 }}>Nouveau mot de passe</label>
             <input
               type="password"
-              className="bs-input"
+              className={`bs-input ${fieldErrors.nouveauMotDePasse ? "is-invalid" : ""}`}
               placeholder="Nouveau mot de passe"
               value={form.nouveauMotDePasse}
-              onChange={(e) => setForm({ ...form, nouveauMotDePasse: e.target.value })}
+              onChange={(e) => {
+                setForm({ ...form, nouveauMotDePasse: e.target.value });
+                if (fieldErrors.nouveauMotDePasse) setFieldErrors((p) => ({ ...p, nouveauMotDePasse: "" }));
+              }}
             />
+            {fieldErrors.nouveauMotDePasse && <div className="bs-field-error"><AlertCircle size={13} /> {fieldErrors.nouveauMotDePasse}</div>}
           </div>
 
           <div style={{ display: "flex", gap: 12, marginTop: 12 }}>
             <button
               type="button"
               onClick={onClose}
-              style={{ flex: 1, padding: "12px", borderRadius: 30, border: "1px solid var(--line)", background: "#fff", fontWeight: 600, cursor: "pointer" }}
+              style={{ flex: 1, padding: "12px", borderRadius: 30, border: "1px solid var(--line)", background: "var(--card, #fff)", color: "var(--ink)", fontWeight: 600, cursor: "pointer" }}
             >
               Annuler
             </button>

@@ -53,17 +53,61 @@ const resendOtpLimiter = async (req, res, next) => {
   } catch (err) { next(); }
 };
 
+function validateBackendPhoneLength(rawPhone) {
+  const str = String(rawPhone || "").trim().replace(/\s+/g, "");
+  if (!str) return { valid: false, message: "Le numéro de téléphone est requis." };
+  const rules = [
+    { dial: "+269", name: "Comores", min: 7, max: 7 },
+    { dial: "+221", name: "Sénégal", min: 9, max: 9 },
+    { dial: "+225", name: "Côte d'Ivoire", min: 10, max: 10 },
+    { dial: "+261", name: "Madagascar", min: 9, max: 9 },
+    { dial: "+262", name: "Mayotte/Réunion", min: 9, max: 9 },
+    { dial: "+33", name: "France", min: 9, max: 9 },
+    { dial: "+212", name: "Maroc", min: 9, max: 9 },
+    { dial: "+213", name: "Algérie", min: 9, max: 9 },
+    { dial: "+216", name: "Tunisie", min: 8, max: 8 },
+    { dial: "+237", name: "Cameroun", min: 9, max: 9 },
+    { dial: "+223", name: "Mali", min: 8, max: 8 },
+    { dial: "+224", name: "Guinée", min: 9, max: 9 },
+    { dial: "+226", name: "Burkina Faso", min: 8, max: 8 },
+    { dial: "+227", name: "Niger", min: 8, max: 8 },
+    { dial: "+228", name: "Togo", min: 8, max: 8 }
+  ];
+  const matched = rules.find((r) => str.startsWith(r.dial));
+  if (matched) {
+    const natDigits = str.slice(matched.dial.length).replace(/[^0-9]/g, "");
+    if (natDigits.length < matched.min || natDigits.length > matched.max) {
+      const lenDesc = matched.min === matched.max ? `exactement ${matched.min} chiffres` : `entre ${matched.min} et ${matched.max} chiffres`;
+      return {
+        valid: false,
+        message: `Pour ${matched.name} (${matched.dial}), le numéro doit contenir ${lenDesc}.`
+      };
+    }
+    return { valid: true, formatted: `${matched.dial}${natDigits}` };
+  }
+  const totalDigits = str.replace(/[^0-9]/g, "");
+  if (totalDigits.length < 7 || totalDigits.length > 15) {
+    return { valid: false, message: "Numéro de téléphone invalide." };
+  }
+  return { valid: true, formatted: str };
+}
+
 // Inscription client avec génération OTP à 6 chiffres
 router.post("/register", registerLimiter, async (req, res, next) => {
   try {
     const { nom, email, telephone, motDePasse } = req.body;
     const cleanNom = nom ? String(nom).trim() : "";
-    const cleanPhone = telephone ? String(telephone).trim() : "";
+    const rawPhone = telephone ? String(telephone).trim() : "";
     const cleanEmail = email && String(email).trim() ? String(email).trim().toLowerCase() : null;
 
-    if (!cleanNom || !cleanPhone || !motDePasse) {
+    if (!cleanNom || !rawPhone || !motDePasse) {
       return res.status(400).json({ message: "Le nom, le numéro de téléphone et le mot de passe sont requis." });
     }
+    const phoneCheck = validateBackendPhoneLength(rawPhone);
+    if (!phoneCheck.valid) {
+      return res.status(400).json({ message: phoneCheck.message });
+    }
+    const cleanPhone = phoneCheck.formatted;
 
     const { Op } = require("sequelize");
     const whereCond = [{ telephone: cleanPhone }];
@@ -595,7 +639,15 @@ router.put("/me", authenticate, async (req, res, next) => {
         user.email = null;
       }
     }
-    if (telephone !== undefined) user.telephone = telephone;
+    if (telephone !== undefined && String(telephone).trim()) {
+      const phoneCheck = validateBackendPhoneLength(telephone);
+      if (!phoneCheck.valid) {
+        return res.status(400).json({ message: phoneCheck.message });
+      }
+      user.telephone = phoneCheck.formatted;
+    } else if (telephone !== undefined) {
+      user.telephone = "";
+    }
     if (adresse !== undefined) user.adresse = adresse;
 
     if (nouveauMotDePasse && nouveauMotDePasse.trim()) {
