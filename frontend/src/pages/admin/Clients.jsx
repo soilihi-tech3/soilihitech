@@ -1,13 +1,16 @@
 import { SkeletonTableRows } from "../../components/Skeleton.jsx";
 import { toast } from "react-hot-toast";
 import React, { useEffect, useState } from "react";
-import { UserCheck, Edit, Trash2, Ban, CheckCircle, Search, UserPlus, Key, Mail, Phone, Calendar, AlertCircle, X, ShieldCheck, Megaphone, Send, Bell, Sparkles } from "lucide-react";
+import { UserCheck, Edit, Trash2, Ban, CheckCircle, Search, UserPlus, Key, Mail, Phone, Calendar, AlertCircle, X, ShieldCheck, Megaphone, Send, Bell, Sparkles, MessageCircle } from "lucide-react";
 import api from "../../api";
 import TablePagination from "../../components/TablePagination";
 import { useCart } from "../../context/CartContext.jsx";
+import { useAuth } from "../../context/AuthContext.jsx";
+import { normalizeWhatsAppPhone } from "../../utils/whatsappPhone.js";
 
 export default function AdminClients() {
   const { showToast } = useCart();
+  const { boutique } = useAuth();
   const [clients, setClients] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -74,6 +77,7 @@ export default function AdminClients() {
   });
   const [broadcastSending, setBroadcastSending] = useState(false);
   const [broadcastResult, setBroadcastResult] = useState(null);
+  const [selectedWhatsAppClientId, setSelectedWhatsAppClientId] = useState("");
 
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -125,6 +129,33 @@ export default function AdminClients() {
     const em = String(c.email || "").trim().toLowerCase();
     return em.includes("@") && em.includes(".") && !em.endsWith(".local");
   });
+  const eligibleWhatsAppClients = activeClients.filter(
+    (c) => !!normalizeWhatsAppPhone(c.telephone, boutique)
+  );
+
+  function buildWhatsAppCampaignMessage(clientObj) {
+    const clientName = clientObj?.nom ? ` ${clientObj.nom.trim()}` : "";
+    const boutiqueNom = boutique?.nom || "Econome Store";
+    const headline = (broadcastForm.title || broadcastForm.subject || "").trim();
+    const body = (broadcastForm.message || "").trim();
+    const rawLink = (broadcastForm.ctaUrl || "/").trim();
+    const fullLink = rawLink.startsWith("http")
+      ? rawLink
+      : `${window.location.origin}${rawLink.startsWith("/") ? rawLink : `/${rawLink}`}`;
+    const badgeLine = broadcastForm.badge ? `[${broadcastForm.badge}] ` : "";
+
+    return `Bonjour${clientName},\n\n${badgeLine}*${headline}*\n\n${body}\n\n🔗 ${broadcastForm.ctaText || "Découvrir"} : ${fullLink}\n\n— ${boutiqueNom}`;
+  }
+
+  function sendClientWhatsApp(clientObj, customMessage = null) {
+    const cleanPhone = normalizeWhatsAppPhone(clientObj?.telephone, boutique);
+    if (!cleanPhone) {
+      toast.error("Ce client n'a pas de numéro de téléphone valide pour WhatsApp.");
+      return;
+    }
+    const text = customMessage || `Bonjour${clientObj?.nom ? ` ${clientObj.nom.trim()}` : ""}, merci de votre confiance chez ${boutique?.nom || "Econome Store"} !`;
+    window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+  }
 
   async function handleBroadcastSubmit(e) {
     e.preventDefault();
@@ -468,6 +499,17 @@ export default function AdminClients() {
 
                       <td style={{ padding: "14px 18px", textAlign: "right" }}>
                         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                          {normalizeWhatsAppPhone(c.telephone, boutique) && (
+                            <button
+                              type="button"
+                              onClick={() => sendClientWhatsApp(c)}
+                              className="bs-icon-btn"
+                              title={`Contacter ${c.nom} sur WhatsApp`}
+                              style={{ color: "#16A34A", background: "#DCFCE7" }}
+                            >
+                              <MessageCircle size={16} />
+                            </button>
+                          )}
                           <button
                             onClick={() => openEditModal(c)}
                             className="bs-icon-btn"
@@ -686,6 +728,46 @@ export default function AdminClients() {
                 />
                 <Bell size={15} color="var(--forest)" /> Envoyer aussi une notification dans l'application (cloche client)
               </label>
+
+              {/* Option WhatsApp pour envoyer le même message à un client */}
+              <div style={{ background: "#F0FDF4", border: "1px solid #BBF7D0", borderRadius: 12, padding: "12px 14px" }}>
+                <div style={{ fontSize: 12.5, fontWeight: 800, color: "#166534", display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
+                  <MessageCircle size={15} color="#16A34A" /> Envoyer aussi ce message sur WhatsApp à un client ({eligibleWhatsAppClients.length} éligible(s))
+                </div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <select
+                    className="bs-select"
+                    value={selectedWhatsAppClientId}
+                    onChange={(e) => setSelectedWhatsAppClientId(e.target.value)}
+                    style={{ flex: "1 1 200px", fontSize: 13 }}
+                  >
+                    <option value="">Choisir un client avec numéro WhatsApp...</option>
+                    {eligibleWhatsAppClients.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.nom} ({c.telephone})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = eligibleWhatsAppClients.find((c) => String(c.id) === String(selectedWhatsAppClientId));
+                      if (!target) {
+                        toast.error("Sélectionnez d'abord un client.");
+                        return;
+                      }
+                      sendClientWhatsApp(target, buildWhatsAppCampaignMessage(target));
+                    }}
+                    style={{
+                      padding: "8px 14px", borderRadius: 10, border: "none",
+                      background: "#25D366", color: "#fff", fontWeight: 700, fontSize: 13,
+                      cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6
+                    }}
+                  >
+                    <MessageCircle size={15} /> Envoyer sur WhatsApp
+                  </button>
+                </div>
+              </div>
 
               <div style={{ display: "flex", gap: 12, marginTop: 8 }}>
                 <button

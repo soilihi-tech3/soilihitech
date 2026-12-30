@@ -10,6 +10,7 @@ import { readCache, writeCache } from "../../utils/swrCache.js";
 import ReceiptModal from "../../components/ReceiptModal.jsx";
 
 import { formatPrice as fcfa, getBoutiqueCurrencies } from "../../utils/currency.js";
+import { extractOrderClientPhone, normalizeWhatsAppPhone } from "../../utils/whatsappPhone.js";
 const formatOrderNum = (id) => `COM-B${String(id).padStart(3, "0")}`;
 
 const WAVE_LOGO = "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ2HroqloJ8NxLB2bTo1KCfBFIqqlRUfjS7lor42fv8dw&s=10";
@@ -241,40 +242,56 @@ export default function AdminOrders() {
   }
 
   function sendWhatsAppOrderReady(o) {
-    const rawPhone = o?.clientTelephone || o?.telephone || o?.user?.telephone || "";
-    let cleanPhone = rawPhone.replace(/[^0-9]/g, "");
+    const rawPhone = extractOrderClientPhone(o);
+    const cleanPhone = normalizeWhatsAppPhone(rawPhone, boutique);
     if (!cleanPhone) {
       if (showToast) showToast("Numéro de téléphone du client manquant pour l'envoi WhatsApp.", "error", "Numéro manquant");
       else alert("Numéro de téléphone du client manquant pour l'envoi WhatsApp.");
       return;
     }
 
-    if (cleanPhone.startsWith("00")) cleanPhone = cleanPhone.slice(2);
-    if (cleanPhone.length === 7) {
-      cleanPhone = "269" + cleanPhone;
-    } else if (cleanPhone.length === 9 && (cleanPhone.startsWith("7") || cleanPhone.startsWith("3"))) {
-      if (boutique?.pays === "SN" || boutique?.deviseDefaut === "FCFA" || boutique?.pays === "Senegal") {
-        cleanPhone = "221" + cleanPhone;
+    const boutiqueNom = boutique?.nom || "Econome Store";
+    const clientNomRaw = (o?.client?.nom || o?.clientNom || o?.nomClient || o?.user?.nom || "").trim();
+    const clientName = clientNomRaw ? ` ${clientNomRaw}` : "";
+    const cmdNum = formatOrderNum(o.id);
+    const orderCurrency = o?.devise || boutique?.devise || "KMF";
+    const isPaid = o?.statutPaiement === "paye";
+    const amountDue = isPaid
+      ? 0
+      : Number(o?.montantRestant != null ? o.montantRestant : (o?.resteAPayer != null ? o.resteAPayer : (o?.total || 0)));
+    const suiviUrl = `${window.location.origin}/mes-commandes?orderId=${o.id}`;
+
+    let statusBody = "";
+    if (o?.statut === "pret_retrait") {
+      statusBody = `Bonne nouvelle ! 🎉 Votre commande #${cmdNum} est prête.\nVeuillez passer à la boutique pour la récupérer.`;
+    } else if (o?.statut === "validee") {
+      statusBody = `Bonne nouvelle ! ✅ Votre commande #${cmdNum} vient d'être confirmée par notre équipe.`;
+    } else if (o?.statut === "en_preparation") {
+      statusBody = `Votre commande #${cmdNum} est actuellement en cours de préparation.`;
+    } else if (o?.statut === "en_livraison") {
+      statusBody = `Bonne nouvelle ! 🚚 Votre commande #${cmdNum} est en cours de livraison${o?.adresseLivraison ? ` vers : ${o.adresseLivraison}` : ""}.`;
+    } else if (o?.statut === "livree" || o?.statut === "recuperee") {
+      statusBody = `Votre commande #${cmdNum} a bien été ${o?.statut === "livree" ? "livrée" : "récupérée"}. Merci infiniment pour votre achat !`;
+    } else if (o?.statut === "annulee") {
+      statusBody = `Votre commande #${cmdNum} a été annulée. N'hésitez pas à nous écrire si vous avez besoin d'aide.`;
+    } else {
+      statusBody = `Nous avons bien enregistré votre commande #${cmdNum} (${STATUT_LABEL[o?.statut] || "En attente"}).`;
+    }
+
+    let paymentLine = "";
+    if (o?.statut !== "annulee") {
+      if (isPaid) {
+        paymentLine = "\n\n✅ Votre commande est déjà entièrement réglée.";
+      } else if (amountDue > 0) {
+        paymentLine = `\n\n💰 Montant à régler : ${fcfa(amountDue, orderCurrency)}\n(Merci de bien vouloir préparer la somme exacte)`;
+      } else {
+        paymentLine = "\n\n💰 En passant, merci de bien vouloir amener la somme exacte pour le règlement.";
       }
     }
 
-    const boutiqueNom = boutique?.nom || "Notre Boutique";
-    const clientName = (o?.clientNom || o?.nomClient || o?.user?.nom) ? ` ${(o?.clientNom || o?.nomClient || o?.user?.nom).trim()}` : "";
-    const isPaid = o?.statutPaiement === "paye";
-    const amountDue = isPaid ? 0 : Number(o?.resteAPayer != null ? o.resteAPayer : o?.total || 0);
-
-    let text = `Bonjour${clientName},\n\nBonne nouvelle ! 🎉 Votre commande #${formatOrderNum(o.id)} est prête.\nVeuillez passer à la boutique pour la récupérer.\n\n`;
-    if (amountDue > 0) {
-      text += `💰 Montant à régler : ${fcfa(amountDue)}\n(Merci de bien vouloir préparer la somme exacte lors de votre passage)\n\n`;
-    } else if (isPaid) {
-      text += `✅ Votre commande est déjà entièrement réglée.\n\n`;
-    } else {
-      text += `💰 En passant, merci de bien vouloir amener la somme exacte pour le règlement.\n\n`;
-    }
-    text += `Merci de la part de ${boutiqueNom} pour votre confiance !`;
-
+    const text = `Bonjour${clientName},\n\n${statusBody}${paymentLine}\n\n🔗 Suivre ma commande : ${suiviUrl}\n\nMerci de la part de ${boutiqueNom} pour votre confiance !`;
     const waUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}`;
-    window.open(waUrl, "_blank");
+    window.open(waUrl, "_blank", "noopener,noreferrer");
   }
 
   // Calculate available years dynamically (starting from current year e.g. 2026 onwards)
@@ -887,7 +904,7 @@ export default function AdminOrders() {
                         <button
                           type="button"
                           onClick={() => sendWhatsAppOrderReady(o)}
-                          title="Notifier le client sur WhatsApp (Commande prête)"
+                          title={`Notifier le client sur WhatsApp (${STATUT_LABEL[o.statut] || "Mise à jour"})`}
                           style={{
                             background: "#25D366", border: "none", color: "#fff",
                             borderRadius: 8, padding: "6px 8px", cursor: "pointer",
@@ -952,7 +969,7 @@ export default function AdminOrders() {
                 <div style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", marginBottom: 6 }}>Client</div>
                 <div style={{ fontWeight: 700, fontSize: 14, color: "var(--ink)" }}>{selectedOrder.client?.nom || "Client"}</div>
                 <div style={{ fontSize: 13, color: "var(--muted)", display: "flex", alignItems: "center", gap: 6, marginTop: 4 }}>
-                  <Phone size={13} /> {selectedOrder.client?.telephone || "Non renseigné"}
+                  <Phone size={13} /> {extractOrderClientPhone(selectedOrder) || "Non renseigné"}
                 </div>
               </div>
 
@@ -1146,7 +1163,7 @@ export default function AdminOrders() {
                   boxShadow: "0 2px 8px rgba(37, 211, 102, 0.3)"
                 }}
               >
-                <MessageCircle size={15} /> Notifier le client sur WhatsApp (Prête)
+                <MessageCircle size={15} /> Notifier sur WhatsApp ({STATUT_LABEL[selectedOrder.statut] || "Mise à jour"})
               </button>
             </div>
 
