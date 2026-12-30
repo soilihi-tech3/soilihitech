@@ -111,7 +111,8 @@ app.get("/api/test-unitech", async (req, res) => {
     const ipRes = await fetch("https://api.ipify.org?format=json", { signal: AbortSignal.timeout(4000) })
       .then(r => r.json())
       .catch(e => ({ ip: "inconnu (" + e.message + ")" }));
-    const balance = await getBalance();
+    const key = (req.boutique?.unitechApiKey || process.env.UNITECH_API_KEY || "").trim() || null;
+    const balance = await getBalance(key);
     res.json({ success: true, outboundIp: ipRes.ip, balance });
   } catch (err) {
     res.status(500).json({

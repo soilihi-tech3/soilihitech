@@ -852,9 +852,9 @@ export default function AdminSettings({ defaultTab = "general" }) {
                 <Key size={18} color="#0369A1" />
                 <div>
                   <strong>Comment obtenir votre clé UnitechPay :</strong><br />
-                  <span style={{ color: "#0369A1" }}>1. Connectez-vous sur <a href="https://pay.unitech.sn" target="_blank" rel="noopener noreferrer" style={{ color: "#0EA5E9", fontWeight: 700 }}>pay.unitech.sn</a></span><br />
+                  <span style={{ color: "#0369A1" }}>1. Connectez-vous sur <a href="https://unitechpay.com" target="_blank" rel="noopener noreferrer" style={{ color: "#0EA5E9", fontWeight: 700 }}>unitechpay.com</a> (ou <a href="https://pay.unitech.sn" target="_blank" rel="noopener noreferrer" style={{ color: "#0EA5E9", fontWeight: 700 }}>pay.unitech.sn</a>)</span><br />
                   <span>2. Allez dans <strong>Paramètres → Clé API</strong></span><br />
-                  <span>3. Copiez votre <strong>Clé API</strong> et collez-la ci-dessous ou dans votre <code>.env</code>.</span>
+                  <span>3. Copiez votre nouvelle <strong>Clé API</strong> et collez-la ci-dessous puis enregistrez.</span>
                 </div>
               </div>
 
@@ -866,7 +866,7 @@ export default function AdminSettings({ defaultTab = "general" }) {
                     style={{ fontFamily: "monospace", fontSize: 13.5, background: "#f8fafc" }}
                     value={boutique.unitechApiKey || ""}
                     onChange={(e) => set("unitechApiKey", e.target.value)}
-                    placeholder="Ex: eb347b5f5b68382b58d3f0babd3687e0186026209ef..."
+                    placeholder="Collez votre clé API UnitechPay ici (prioritaire sur le .env)"
                   />
                 </div>
                 <div className="bs-field">
@@ -903,10 +903,7 @@ export default function AdminSettings({ defaultTab = "general" }) {
               </div>
 
               <div style={{ marginTop: 12, fontSize: 12.5, color: "var(--muted)", lineHeight: 1.5 }}>
-                <strong>Note :</strong> La clé UnitechPay est également configurée globalement dans le fichier <code>.env</code> du backend :
-                <code style={{ display: "block", background: "#f1f5f9", padding: "8px 12px", borderRadius: 8, marginTop: 6, fontSize: 12 }}>
-                  UNITECH_API_KEY=eb347b5f5b68382b58d3f0babd3687e0186026209ef62357d341fef9bccd4fd3
-                </code>
+                <strong>Note :</strong> Si ce champ est laissé vide, la boutique utilise la variable d&apos;environnement <code>UNITECH_API_KEY</code> du serveur. Si vous régénérez une nouvelle clé sur UnitechPay, collez-la simplement ci-dessus et enregistrez.
               </div>
             </div>
           )}

@@ -897,23 +897,54 @@ router.post("/:slug/create-checkout-session", loadBoutique, authenticate, async 
       order.moyenPaiement = moyenPaiementOverride;
     }
 
+    // Utiliser l'origine réelle du site en production pour éviter de rediriger vers un vieux domaine .env
+    const envFront = (process.env.FRONTEND_URL || "").trim();
+    const frontUrl = (originUrl && !originUrl.includes("localhost") && !originUrl.includes("127.0.0.1"))
+      ? originUrl
+      : (envFront || originUrl);
+
+    async function rollbackPendingOrder() {
+      if (!order || order.statut !== "en_attente_paiement") return;
+      const rt = await sequelize.transaction();
+      try {
+        const itemsToRestore = await OrderItem.findAll({ where: { orderId: order.id }, transaction: rt });
+        for (const it of itemsToRestore) {
+          const prod = await Product.findByPk(it.productId, { transaction: rt, lock: rt.LOCK.UPDATE });
+          if (prod) {
+            await prod.update({
+              stock: Number(prod.stock || 0) + Number(it.quantite || 0),
+              ventesCount: Math.max(0, Number(prod.ventesCount || 0) - Number(it.quantite || 0))
+            }, { transaction: rt });
+          }
+        }
+        await OrderItem.destroy({ where: { orderId: order.id }, transaction: rt });
+        await Order.destroy({ where: { id: order.id }, transaction: rt });
+        await rt.commit();
+      } catch (rbErr) {
+        await rt.rollback().catch(() => {});
+        console.error("⚠️ Rollback commande échouée:", rbErr.message);
+      }
+    }
+
     // ── UnitechPay : Wave & Orange Money (Sénégal) ─────────────────────────
     if (effectiveMoyen === "wave" || effectiveMoyen === "orange" || effectiveMoyen === "unitechpay" || effectiveMoyen === "paytech") {
       try {
         const boutiqueModes = req.boutique.modesPaiement || {};
         if (effectiveMoyen === "wave" && boutiqueModes.wave === false) {
+          await rollbackPendingOrder();
           return res.status(400).json({ message: "Le paiement par Wave est actuellement désactivé pour cette boutique." });
         }
         if (effectiveMoyen === "orange" && boutiqueModes.orange === false) {
+          await rollbackPendingOrder();
           return res.status(400).json({ message: "Le paiement par Orange Money est actuellement désactivé pour cette boutique." });
         }
 
         const apiKey = getUnitechApiKey(req.boutique);
         if (!apiKey) {
+          await rollbackPendingOrder();
           return res.status(400).json({ message: "La clé UnitechPay (UNITECH_API_KEY) n'est pas configurée. Veuillez contacter l'administrateur." });
         }
 
-        const frontUrl = process.env.FRONTEND_URL || (originUrl.includes("localhost") ? "https://electro.vercel.app" : originUrl);
         const successUrl = `${frontUrl}/confirmation/${order.id}?success=true`;
         const cancelUrl = `${frontUrl}/confirmation/${order.id}?canceled=true`;
         const customerNumber = req.user?.telephone || req.body?.phone || req.body?.customerNumber || "770000000";
@@ -947,35 +978,43 @@ router.post("/:slug/create-checkout-session", loadBoutique, authenticate, async 
             const paymentUrl = result.data.payment_url || result.data.deep_links?.MAXIT || result.data.deep_links?.OM;
             const reference = result.data.reference || `TXN-${order.id}-${Date.now()}`;
 
+            if (!paymentUrl) {
+              await rollbackPendingOrder();
+              return res.status(400).json({ message: "UnitechPay n'a retourné aucun lien de paiement." });
+            }
+
             // Sauvegarde de la référence unique UnitechPay pour réconciliation webhook
             await order.update({ stripeSessionId: reference });
             return res.json({ url: paymentUrl, reference });
           }
         } catch (serverErr) {
-          console.warn("⚠️ UnitechPay server call blocked (Imunify360 or network), using client-side direct initiation:", serverErr.message);
-          // Si le serveur cloud Render est bloqué par Imunify360 bot-protection,
-          // on bascule immédiatement sur l'initiation directe côté client (qui a une IP résidentielle et CORS autorisé)
-          return res.json({
-            clientInitiated: true,
-            action: effectiveMoyen === "orange" ? "create_orange_om" : "create_wave_payment",
-            endpoint: "https://api.unitech.sn/api.php",
-            orderId: order.id,
-            apiKey,
-            payload: {
-              amount,
-              customer_number: String(customerNumber || "").replace(/[^0-9]/g, ""),
-              description,
-              callback_success: successUrl,
-              callback_cancel: cancelUrl
-            }
+          console.error("❌ UnitechPay server error:", serverErr.status, serverErr.message, serverErr.details);
+          await rollbackPendingOrder();
+
+          if (serverErr.status === 401) {
+            return res.status(400).json({
+              code: "UNITECH_UNAUTHORIZED",
+              message: "Paiement Wave / Orange Money indisponible : la clé API UnitechPay est expirée ou invalide. L'administrateur doit la renouveler dans Paramètres > Modes de Paiement."
+            });
+          }
+          if (serverErr.status === 403) {
+            return res.status(502).json({
+              code: "UNITECH_BLOCKED",
+              message: "La passerelle Wave / Orange Money a bloqué la requête temporairement (HTTP 403). Veuillez réessayer ou choisir un autre mode de paiement."
+            });
+          }
+          return res.status(400).json({
+            message: `Erreur UnitechPay : ${serverErr.message || "Impossible d'initialiser le paiement Wave / Orange Money."}`
           });
         }
 
         // Si le résultat n'est pas un succès
         console.error("❌ UnitechPay API Error:", result);
+        await rollbackPendingOrder();
         return res.status(400).json({ message: "Erreur UnitechPay: " + (result?.message || "Impossible de générer le lien de paiement.") });
       } catch (err) {
         console.error("❌ UnitechPay Exception:", err);
+        await rollbackPendingOrder();
         return res.status(500).json({ message: "Erreur lors de la création du paiement UnitechPay: " + err.message });
       }
     }
@@ -1137,7 +1176,10 @@ router.post("/:slug/create-recharge-session", loadBoutique, authenticate, async 
           return res.status(400).json({ message: "La clé UnitechPay (UNITECH_API_KEY) n'est pas configurée. Veuillez contacter l'administrateur." });
         }
 
-        const frontUrl = process.env.FRONTEND_URL || (originUrl.includes("localhost") ? "https://electro.vercel.app" : originUrl);
+        const envFront = (process.env.FRONTEND_URL || "").trim();
+        const frontUrl = (originUrl && !originUrl.includes("localhost") && !originUrl.includes("127.0.0.1"))
+          ? originUrl
+          : (envFront || originUrl);
         const successUrl = `${frontUrl}/recharge-mobile?status=success&phone=${encodeURIComponent(cleanPhone.replace(/^269/, ""))}&order_id=${order.id}`;
         const cancelUrl = `${frontUrl}/recharge-mobile?status=canceled`;
         const description = `Recharge Crédit Mobile ${operatorName || "Comores"} (+${cleanPhone})`;
@@ -1173,20 +1215,14 @@ router.post("/:slug/create-recharge-session", loadBoutique, authenticate, async 
             return res.json({ url: paymentUrl, reference, orderId: order.id });
           }
         } catch (serverErr) {
-          console.warn("⚠️ UnitechPay Recharge server call blocked (Imunify360 or network), using client-side direct initiation:", serverErr.message);
-          return res.json({
-            clientInitiated: true,
-            action: moyenPaiement === "orange" ? "create_orange_om" : "create_wave_payment",
-            endpoint: "https://api.unitech.sn/api.php",
-            orderId: order.id,
-            apiKey,
-            payload: {
-              amount: amountXof,
-              customer_number: cleanPhone,
-              description,
-              callback_success: successUrl,
-              callback_cancel: cancelUrl
-            }
+          console.error("❌ UnitechPay Recharge server error:", serverErr.status, serverErr.message, serverErr.details);
+          if (serverErr.status === 401) {
+            return res.status(400).json({
+              message: "Paiement Wave / Orange Money indisponible : la clé API UnitechPay est expirée ou invalide."
+            });
+          }
+          return res.status(400).json({
+            message: `Erreur UnitechPay : ${serverErr.message || "Impossible d'initialiser le paiement."}`
           });
         }
 

@@ -393,7 +393,7 @@ export default function Checkout() {
       showToast("Commande validée avec succès !", "success", "Félicitations");
       setPlacedOrder(res.data);
     } catch (err) {
-      const errorMsg = err.response?.data?.message || "Impossible de valider la commande.";
+      const errorMsg = err.response?.data?.message || err.message || "Impossible de valider la commande.";
       setErreur(errorMsg);
       showToast(errorMsg, "error", "Erreur");
     } finally {
