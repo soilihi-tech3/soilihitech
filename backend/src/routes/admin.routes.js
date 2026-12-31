@@ -979,11 +979,11 @@ router.get("/familles", async (req, res, next) => {
     });
     if (list.length === 0 && !req.query.categoryId) {
       const defaults = [
-        { nom: "Cosmétique", boutiqueId: req.boutiqueId },
-        { nom: "Cheveux, Peignes & Brosses", boutiqueId: req.boutiqueId },
-        { nom: "Broches & Accessoires Bijoux", boutiqueId: req.boutiqueId },
-        { nom: "Parfums & Fragrances", boutiqueId: req.boutiqueId },
-        { nom: "Maquillage & Teint", boutiqueId: req.boutiqueId }
+        { nom: "Chargeurs & Blocs Rapides", boutiqueId: req.boutiqueId },
+        { nom: "Câbles & Connectique", boutiqueId: req.boutiqueId },
+        { nom: "Coques & Protections Écran", boutiqueId: req.boutiqueId },
+        { nom: "Écouteurs, Casques & Audio", boutiqueId: req.boutiqueId },
+        { nom: "Powerbanks & Batteries", boutiqueId: req.boutiqueId }
       ];
       await Famille.bulkCreate(defaults);
       return res.json(await Famille.findAll({ 
@@ -2038,7 +2038,7 @@ router.delete("/employees/:id", requireRole("admin"), async (req, res, next) => 
 router.get("/clients", requireRole("admin", "employe", "super_admin"), async (req, res, next) => {
   try {
     const clients = await User.findAll({
-      where: { role: "client", isEmailVerified: true },
+      where: { role: "client", isEmailVerified: true, boutiqueId: req.boutiqueId },
       attributes: { exclude: ["motDePasseHash"] },
       order: [["createdAt", "DESC"]]
     });
@@ -2069,7 +2069,7 @@ router.post("/clients/broadcast-email", requireRole("admin", "employe", "super_a
     const boutiqueNom = boutique?.nom || "ECONOME STORE";
     const couleur = boutique?.couleurPrincipale || "#1D4ED8";
 
-    const whereClause = { role: "client", statut: "actif" };
+    const whereClause = { role: "client", statut: "actif", boutiqueId: req.boutiqueId };
     if (Array.isArray(targetIds) && targetIds.length > 0) {
       whereClause.id = { [Op.in]: targetIds.map(Number).filter(Boolean) };
     }
@@ -2160,9 +2160,9 @@ router.post("/clients", requireRole("admin", "employe"), async (req, res, next) 
     }
 
     const existant = await User.findOne({ 
-      where: { [Op.or]: [{ telephone: cleanPhone }, ...(cleanEmail ? [{ email: cleanEmail }] : [])] } 
+      where: { boutiqueId: req.boutiqueId, [Op.or]: [{ telephone: cleanPhone }, ...(cleanEmail ? [{ email: cleanEmail }] : [])] } 
     });
-    if (existant) return res.status(409).json({ message: "Un compte client existe déjà avec ce téléphone ou cet e-mail." });
+    if (existant) return res.status(409).json({ message: "Un compte client existe déjà avec ce téléphone ou cet e-mail dans cette boutique." });
 
     const motDePasseHash = await bcrypt.hash(motDePasse, 10);
     const client = await User.create({
@@ -2171,6 +2171,7 @@ router.post("/clients", requireRole("admin", "employe"), async (req, res, next) 
       telephone: cleanPhone,
       motDePasseHash,
       role: "client",
+      boutiqueId: req.boutiqueId,
       statut: "actif",
       isEmailVerified: true
     });
@@ -2184,7 +2185,7 @@ router.post("/clients", requireRole("admin", "employe"), async (req, res, next) 
 
 router.put("/clients/:id", requireRole("admin", "employe"), async (req, res, next) => {
   try {
-    const client = await User.findOne({ where: { id: req.params.id, role: "client" } });
+    const client = await User.findOne({ where: { id: req.params.id, role: "client", boutiqueId: req.boutiqueId } });
     if (!client) return res.status(404).json({ message: "Client introuvable." });
 
     const { nom, email, telephone, motDePasse, statut } = req.body;
@@ -2218,7 +2219,7 @@ router.put("/clients/:id", requireRole("admin", "employe"), async (req, res, nex
 
 router.patch("/clients/:id/status", requireRole("admin", "employe"), async (req, res, next) => {
   try {
-    const client = await User.findOne({ where: { id: req.params.id, role: "client" } });
+    const client = await User.findOne({ where: { id: req.params.id, role: "client", boutiqueId: req.boutiqueId } });
     if (!client) return res.status(404).json({ message: "Client introuvable." });
 
     const nouveauStatut = client.statut === "actif" ? "suspendu" : "actif";
@@ -2238,7 +2239,7 @@ router.patch("/clients/:id/status", requireRole("admin", "employe"), async (req,
 
 router.delete("/clients/:id", requireRole("admin", "employe"), async (req, res, next) => {
   try {
-    const client = await User.findOne({ where: { id: req.params.id, role: "client" } });
+    const client = await User.findOne({ where: { id: req.params.id, role: "client", boutiqueId: req.boutiqueId } });
     if (!client) return res.status(404).json({ message: "Client introuvable." });
 
     // Vérifier si le client possède des commandes enregistrées

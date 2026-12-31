@@ -443,7 +443,7 @@ export default function AdminCategories() {
               <input
                 className="bs-input"
                 required
-                placeholder="ex: Électroniques, Cosmétique, Téléphonie & Accessoires..."
+                placeholder="ex: Électroniques, Téléphonie, Audio & Casques, Accessoires..."
                 value={categoryForm.nom}
                 onChange={(e) => setCategoryForm(f => ({ ...f, nom: e.target.value }))}
               />

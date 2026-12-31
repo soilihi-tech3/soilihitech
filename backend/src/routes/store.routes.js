@@ -139,11 +139,11 @@ router.get("/:slug/familles", loadBoutique, cacheMiddleware(600), async (req, re
     const list = await Famille.findAll({ where });
     if (list.length === 0 && !req.query.categoryId) {
       const defaults = [
-        { nom: "Cosmétique", boutiqueId: req.boutique.id },
-        { nom: "Cheveux, Peignes & Brosses", boutiqueId: req.boutique.id },
-        { nom: "Broches & Accessoires Bijoux", boutiqueId: req.boutique.id },
-        { nom: "Parfums & Fragrances", boutiqueId: req.boutique.id },
-        { nom: "Maquillage & Teint", boutiqueId: req.boutique.id }
+        { nom: "Chargeurs & Blocs Rapides", boutiqueId: req.boutique.id },
+        { nom: "Câbles & Connectique", boutiqueId: req.boutique.id },
+        { nom: "Coques & Protections Écran", boutiqueId: req.boutique.id },
+        { nom: "Écouteurs, Casques & Audio", boutiqueId: req.boutique.id },
+        { nom: "Powerbanks & Batteries", boutiqueId: req.boutique.id }
       ];
       await Famille.bulkCreate(defaults);
       return res.json(await Famille.findAll({ where: { boutiqueId: req.boutique.id } }));

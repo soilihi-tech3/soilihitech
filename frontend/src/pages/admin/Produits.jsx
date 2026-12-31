@@ -406,9 +406,9 @@ export default function AdminProduits() {
       nom: product.nom || "",
       boutiqueId: product.boutiqueId || activeBoutiqueId || boutique?.id || "",
       categoryId: product.categoryId || "",
-      famille: product.famille || "Cosmétique",
+      famille: product.famille || "Chargeurs & Blocs Rapides",
       marqueId: product.marqueId || "",
-      genre: product.genre || "femme",
+      genre: product.genre || "mixte",
       etat: product.etat || "neuf",
       description: product.description || "",
       prix: product.prix ?? "",
@@ -1813,7 +1813,7 @@ export default function AdminProduits() {
               <label>Nom du produit *</label>
               <input
                 className={`bs-input ${fieldErrors.nom ? "is-invalid" : ""}`}
-                placeholder="ex: Sérum Hydratant Acide Hyaluronique, Huile Capillaire Éixir, Broche Bijou Dorée..."
+                placeholder="ex: Chargeur Rapide 25W USB-C, Coque MagSafe iPhone 15, Écouteurs Bluetooth..."
                 value={form.nom}
                 onChange={(e) => set("nom", e.target.value)}
               />
@@ -2070,10 +2070,13 @@ export default function AdminProduits() {
                   value={form.categoryId}
                   onChange={(e) => {
                     const catId = Number(e.target.value);
+                    const catObj = categories.find(c => Number(c.id) === catId);
                     set("categoryId", e.target.value ? catId : "");
                     const availableForCat = familles.filter(f => Number(f.categoryId) === catId);
                     if (availableForCat.length > 0 && !availableForCat.some(f => f.nom === form.famille)) {
                       set("famille", availableForCat[0].nom);
+                    } else if (availableForCat.length === 0 && catObj?.nom) {
+                      set("famille", catObj.nom);
                     }
                   }}
                 >

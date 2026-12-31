@@ -116,11 +116,15 @@ router.post("/register", registerLimiter, async (req, res, next) => {
     }
     const cleanPhone = phoneCheck.formatted;
 
+    const targetBoutiqueId = req.boutique?.id ? Number(req.boutique.id) : null;
     const { Op } = require("sequelize");
     const whereCond = [{ telephone: cleanPhone }];
     if (cleanEmail) whereCond.push({ email: cleanEmail });
 
-    const existUser = await User.findOne({ where: { [Op.or]: whereCond } });
+    const existWhere = targetBoutiqueId
+      ? { boutiqueId: targetBoutiqueId, [Op.or]: whereCond }
+      : { [Op.or]: whereCond };
+    const existUser = await User.findOne({ where: existWhere });
 
     if (existUser) {
       if (existUser.isEmailVerified) {
@@ -131,6 +135,7 @@ router.post("/register", registerLimiter, async (req, res, next) => {
       if (!cleanEmail) {
         existUser.nom = cleanNom;
         existUser.telephone = cleanPhone;
+        existUser.boutiqueId = existUser.boutiqueId || targetBoutiqueId;
         existUser.motDePasseHash = await bcrypt.hash(motDePasse, 10);
         existUser.isEmailVerified = true;
         existUser.otpCode = null;
@@ -142,7 +147,7 @@ router.post("/register", registerLimiter, async (req, res, next) => {
           requireOtp: false,
           token,
           user: publicUser(existUser),
-          message: "Connexion réussie ! Bienvenue sur Soilihitech."
+          message: `Connexion réussie ! Bienvenue sur ${req.boutique?.nom || "la boutique"}.`
         });
       }
 
@@ -154,6 +159,7 @@ router.post("/register", registerLimiter, async (req, res, next) => {
       existUser.nom = cleanNom;
       existUser.email = cleanEmail;
       existUser.telephone = cleanPhone;
+      existUser.boutiqueId = existUser.boutiqueId || targetBoutiqueId;
       existUser.motDePasseHash = motDePasseHash;
       existUser.otpCode = otpCode;
       existUser.otpExpiresAt = otpExpiresAt;
@@ -187,6 +193,7 @@ router.post("/register", registerLimiter, async (req, res, next) => {
         telephone: cleanPhone,
         motDePasseHash,
         role: "client",
+        boutiqueId: targetBoutiqueId,
         otpCode: null,
         otpExpiresAt: null,
         isEmailVerified: true
@@ -198,7 +205,7 @@ router.post("/register", registerLimiter, async (req, res, next) => {
         token,
         user: publicUser(user),
         telephone: user.telephone,
-        message: "Compte créé avec succès ! Bienvenue sur Soilihitech."
+        message: `Compte créé avec succès ! Bienvenue sur ${req.boutique?.nom || "la boutique"}.`
       });
     }
 
@@ -212,6 +219,7 @@ router.post("/register", registerLimiter, async (req, res, next) => {
       telephone: cleanPhone,
       motDePasseHash,
       role: "client",
+      boutiqueId: targetBoutiqueId,
       otpCode,
       otpExpiresAt,
       isEmailVerified: false
@@ -627,7 +635,12 @@ router.post("/google", async (req, res, next) => {
     const cleanEmail = String(payload.email).trim().toLowerCase();
     const googleName = String(payload.name || payload.given_name || cleanEmail.split("@")[0]).trim();
 
-    let user = await User.findOne({ where: { email: cleanEmail } });
+    const targetBoutiqueId = req.boutique?.id ? Number(req.boutique.id) : null;
+    const { Op } = require("sequelize");
+    const emailCandidates = await User.findAll({ where: { email: cleanEmail }, order: [["id", "ASC"]] });
+    let user = (targetBoutiqueId && emailCandidates.find((u) => Number(u.boutiqueId) === targetBoutiqueId))
+      || emailCandidates.find((u) => ["super_admin", "admin", "employe"].includes(u.role) && (!u.boutiqueId || !targetBoutiqueId || Number(u.boutiqueId) === targetBoutiqueId))
+      || (!targetBoutiqueId ? emailCandidates[0] : null);
 
     if (!user) {
       const randomPassHash = await bcrypt.hash(crypto.randomBytes(24).toString("hex"), 10);

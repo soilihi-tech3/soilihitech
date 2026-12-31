@@ -22,7 +22,7 @@ const Product = sequelize.define("Product", {
   creeParId: { type: DataTypes.INTEGER, allowNull: true, field: "cree_par_id" },
   enPromo: { type: DataTypes.BOOLEAN, defaultValue: false },
   dateExpiration: { type: DataTypes.DATEONLY, allowNull: true },
-  famille: { type: DataTypes.STRING(100), defaultValue: "Cosmétique" },
+  famille: { type: DataTypes.STRING(100), defaultValue: "Accessoires & Électronique" },
   poids: { type: DataTypes.STRING(50), defaultValue: "1" },
   unite: { type: DataTypes.STRING(50), defaultValue: "pièce" },
   stock: { type: DataTypes.INTEGER, defaultValue: 0 },
@@ -34,7 +34,7 @@ const Product = sequelize.define("Product", {
   ventesCount: { type: DataTypes.INTEGER, defaultValue: 0 },
   isNouveau: { type: DataTypes.BOOLEAN, defaultValue: false },
   noteEtoiles: { type: DataTypes.DECIMAL(2, 1), defaultValue: 5.0 },
-  genre: { type: DataTypes.STRING(20), defaultValue: "femme" }, // 'femme' | 'homme' | 'mixte'
+  genre: { type: DataTypes.STRING(20), defaultValue: "mixte" }, // 'femme' | 'homme' | 'mixte'
   etat: { type: DataTypes.STRING(20), defaultValue: "neuf" }, // rétrocompatibilité
   marqueId: { type: DataTypes.INTEGER, allowNull: true, field: "marque_id" },
   masquerSurSite: { type: DataTypes.BOOLEAN, defaultValue: false, field: "masquer_sur_site" },

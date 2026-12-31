@@ -139,9 +139,9 @@ export default function AdminSettings({ defaultTab = "general" }) {
   function addSideBanner() {
     const newSide = {
       id: Date.now(),
-      title: "Promotions Beauté & Cosmétiques",
+      title: "Promotions Électronique & Accessoires",
       subtitle: "Jusqu'à -30% cette semaine",
-      imageUrl: "https://images.unsplash.com/photo-1535632066927-ab7c9ab60908?auto=format&fit=crop&w=800&q=80",
+      imageUrl: "/images/tech_hero_gadgets.jpg",
       buttonText: "Acheter maintenant",
       categoryId: categories[0]?.id || ""
     };
@@ -641,7 +641,7 @@ export default function AdminSettings({ defaultTab = "general" }) {
                   <label>Titre — Ligne 2 (Texte bleu accentué)</label>
                   <input
                     className="bs-input"
-                    placeholder="Ex: Anne Klein & Bijoux ou Smarter Living."
+                    placeholder="Ex: Chargeurs GaN ou Smarter Living."
                     value={slide.titleLine2 || ""}
                     onChange={(e) => {
                       const val = e.target.value;

@@ -470,6 +470,51 @@ async function ensureColumns() {
     } catch (e) {
       // Table non existante : sequelize.sync() la créera proprement
     }
+
+    // Isolation des clients existants sans boutique_id : rattachement à leur boutique de commande ou à la boutique #1
+    await sequelize.query(`
+      UPDATE users u
+      SET u.boutique_id = (
+        SELECT o.boutique_id FROM orders o WHERE o.client_id = u.id AND o.boutique_id IS NOT NULL ORDER BY o.id ASC LIMIT 1
+      )
+      WHERE u.role = 'client' AND (u.boutique_id IS NULL OR u.boutique_id = 0)
+        AND EXISTS (SELECT 1 FROM orders o2 WHERE o2.client_id = u.id AND o2.boutique_id IS NOT NULL);
+    `).catch(() => {});
+
+    await sequelize.query(`
+      UPDATE users
+      SET boutique_id = COALESCE((SELECT MIN(id) FROM boutiques), 1)
+      WHERE role = 'client' AND (boutique_id IS NULL OR boutique_id = 0);
+    `).catch(() => {});
+
+    // Nettoyage des anciens défauts "Cosmétique" auto-générés sur les boutiques autres que la boutique #1 (si aucune catégorie cosmétique n'y existe)
+    await sequelize.query(`
+      DELETE f FROM familles f
+      WHERE f.boutique_id <> 1
+        AND f.category_id IS NULL
+        AND f.nom IN ('Cosmétique', 'Cheveux, Peignes & Brosses', 'Broches & Accessoires Bijoux', 'Parfums & Fragrances', 'Maquillage & Teint')
+        AND NOT EXISTS (
+          SELECT 1 FROM categories c
+          WHERE c.boutique_id = f.boutique_id
+            AND (LOWER(c.nom) LIKE '%cosmet%' OR LOWER(c.nom) LIKE '%cosmét%' OR LOWER(c.nom) LIKE '%parfum%' OR LOWER(c.nom) LIKE '%maquill%' OR LOWER(c.nom) LIKE '%bijou%')
+        );
+    `).catch(() => {});
+
+    await sequelize.query(`
+      UPDATE products p
+      SET p.famille = COALESCE(
+        (SELECT f.nom FROM familles f WHERE f.boutique_id = p.boutique_id AND f.category_id = p.category_id ORDER BY f.id ASC LIMIT 1),
+        (SELECT c.nom FROM categories c WHERE c.id = p.category_id LIMIT 1),
+        'Chargeurs & Blocs Rapides'
+      )
+      WHERE p.boutique_id <> 1
+        AND p.famille = 'Cosmétique'
+        AND NOT EXISTS (
+          SELECT 1 FROM categories c2
+          WHERE c2.boutique_id = p.boutique_id
+            AND (LOWER(c2.nom) LIKE '%cosmet%' OR LOWER(c2.nom) LIKE '%cosmét%' OR LOWER(c2.nom) LIKE '%parfum%' OR LOWER(c2.nom) LIKE '%maquill%')
+        );
+    `).catch(() => {});
   } catch (err) {
     console.warn("[MIGRATION WARNING]:", err.message);
   }
