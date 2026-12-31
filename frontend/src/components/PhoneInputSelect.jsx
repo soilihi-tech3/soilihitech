@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
-import { ChevronDown, Search } from "lucide-react";
-import { COUNTRIES, findCountryByPhone } from "../utils/countries";
+import { ChevronDown, Search, X } from "lucide-react";
+import { COUNTRIES, findCountryByPhone, filterCountries } from "../utils/countries";
 
 export default function PhoneInputSelect({ value, onChange, defaultCountryCode = "KM", placeholder, hasError = false }) {
   const [selectedCountry, setSelectedCountry] = useState(() => findCountryByPhone(value, defaultCountryCode));
@@ -73,12 +73,7 @@ export default function PhoneInputSelect({ value, onChange, defaultCountryCode =
     onChange(full);
   }
 
-  const filteredCountries = COUNTRIES.filter(
-    (c) =>
-      c.name.toLowerCase().includes(search.toLowerCase()) ||
-      c.dialCode.includes(search) ||
-      c.code.toLowerCase().includes(search.toLowerCase())
-  );
+  const filteredCountries = filterCountries(search);
 
   const maxDigits = selectedCountry.maxDigits || 12;
   const minDigits = selectedCountry.minDigits || 6;
@@ -165,12 +160,15 @@ export default function PhoneInputSelect({ value, onChange, defaultCountryCode =
               <input
                 type="text"
                 autoFocus
-                placeholder="Rechercher un pays ou indicatif..."
+                placeholder="Rechercher pays ou code (+221, Sénégal)..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setIsOpen(false);
+                }}
                 style={{
                   width: "100%",
-                  padding: "6px 10px 6px 30px",
+                  padding: "6px 28px 6px 30px",
                   fontSize: 13,
                   borderRadius: 6,
                   border: "1px solid var(--line)",
@@ -179,6 +177,25 @@ export default function PhoneInputSelect({ value, onChange, defaultCountryCode =
                   color: "var(--ink)"
                 }}
               />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  aria-label="Effacer la recherche"
+                  style={{
+                    position: "absolute",
+                    right: 6,
+                    background: "none",
+                    border: "none",
+                    padding: 2,
+                    cursor: "pointer",
+                    color: "var(--muted)",
+                    display: "flex"
+                  }}
+                >
+                  <X size={14} />
+                </button>
+              )}
             </div>
           </div>
 

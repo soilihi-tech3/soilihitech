@@ -2,11 +2,12 @@ import React, { useState, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams, useLocation, Link } from "react-router-dom";
 import { 
   LogIn, UserPlus, Lock, Mail, User, AlertCircle, Eye, EyeOff, 
-  CheckCircle2, ShieldCheck, RefreshCw, X, ArrowRight, Smartphone, Sparkles
+  CheckCircle2, ShieldCheck, RefreshCw, X, ArrowRight, Smartphone, Sparkles,
+  Search, ChevronDown
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext.jsx";
 import api from "../../api.js";
-import { COUNTRIES, getCountryPhoneRule, validatePhoneByCountry } from "../../utils/countries.js";
+import { COUNTRIES, getCountryPhoneRule, validatePhoneByCountry, filterCountries } from "../../utils/countries.js";
 
 const OTP_LENGTH = 6;
 
@@ -55,6 +56,9 @@ export default function Login({ defaultMode }) {
   // ─── SIGNUP STATE ───
   const [signupForm, setSignupForm] = useState({ nom: "", email: "", motDePasse: "" });
   const [countryCode, setCountryCode] = useState("KM");
+  const [countryDropdownOpen, setCountryDropdownOpen] = useState(false);
+  const [countrySearch, setCountrySearch] = useState("");
+  const countryPickerRef = useRef(null);
   const [nationalPhone, setNationalPhone] = useState("");
   const [showSignupPassword, setShowSignupPassword] = useState(false);
   const [signupErreur, setSignupErreur] = useState("");
@@ -64,6 +68,17 @@ export default function Login({ defaultMode }) {
 
   const selectedSignupCountry = COUNTRIES.find((c) => c.code === countryCode) || COUNTRIES[0];
   const signupPhoneRule = getCountryPhoneRule(selectedSignupCountry);
+  const filteredSignupCountries = filterCountries(countrySearch);
+
+  useEffect(() => {
+    function handleOutsideCountryClick(e) {
+      if (countryPickerRef.current && !countryPickerRef.current.contains(e.target)) {
+        setCountryDropdownOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideCountryClick);
+    return () => document.removeEventListener("mousedown", handleOutsideCountryClick);
+  }, []);
 
   // ─── OTP STATE (SI REQUIS) ───
   const [signupStep, setSignupStep] = useState(1); // 1 = formulaire, 2 = otp
@@ -646,16 +661,16 @@ export default function Login({ defaultMode }) {
         /* Ligne de téléphone avec indicatif */
         .bs-dual-phone {
           display: grid;
-          grid-template-columns: 110px 1fr;
+          grid-template-columns: 112px 1fr;
           gap: 10px;
         }
         .bs-dual-cc {
           position: relative;
         }
-        .bs-dual-cc select {
+        .bs-dual-cc-btn {
           width: 100%;
           height: 52px;
-          padding: 0 24px 0 12px;
+          padding: 0 10px;
           background: #F8FAFC;
           border: 1.5px solid var(--line);
           border-radius: 14px;
@@ -664,25 +679,83 @@ export default function Login({ defaultMode }) {
           font-weight: 700;
           color: var(--ink);
           outline: 0;
-          appearance: none;
           cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 4px;
           transition: border-color .25s, box-shadow .25s;
         }
-        .bs-dual-cc select:focus {
+        .bs-dual-cc-btn:focus,
+        .bs-dual-cc-btn.open {
           border-color: var(--p2);
           box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.15);
         }
-        .bs-dual-cc::after {
-          content: "";
+        .bs-dual-cc.has-error .bs-dual-cc-btn {
+          border-color: #DC2626 !important;
+          background: #FEF2F2 !important;
+        }
+        .bs-dual-cc-dropdown {
           position: absolute;
-          right: 12px;
-          top: 50%;
-          width: 7px;
-          height: 7px;
-          border-right: 2px solid var(--muted);
-          border-bottom: 2px solid var(--muted);
-          transform: translateY(-70%) rotate(45deg);
-          pointer-events: none;
+          top: calc(100% + 6px);
+          left: 0;
+          z-index: 250;
+          width: min(300px, calc(100vw - 44px));
+          max-height: 260px;
+          background: var(--card, #ffffff);
+          border: 1.5px solid var(--line);
+          border-radius: 14px;
+          box-shadow: 0 16px 38px rgba(15, 23, 42, 0.22);
+          overflow: hidden;
+          display: flex;
+          flex-direction: column;
+        }
+        .bs-dual-cc-search {
+          padding: 8px;
+          border-bottom: 1px solid var(--line);
+          background: var(--paper, #F8FAFC);
+          position: relative;
+          display: flex;
+          align-items: center;
+        }
+        .bs-dual-cc-search input {
+          width: 100%;
+          height: 36px;
+          padding: 0 28px 0 30px;
+          font-size: 13px;
+          border-radius: 9px;
+          border: 1px solid var(--line);
+          background: var(--card, #ffffff);
+          color: var(--ink);
+          outline: 0;
+        }
+        .bs-dual-cc-search input:focus {
+          border-color: var(--p2);
+        }
+        .bs-dual-cc-list {
+          overflow-y: auto;
+          max-height: 205px;
+        }
+        .bs-dual-cc-item {
+          width: 100%;
+          padding: 9px 12px;
+          border: 0;
+          background: transparent;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          text-align: left;
+          cursor: pointer;
+          font-size: 13px;
+          color: var(--ink);
+        }
+        .bs-dual-cc-item:hover {
+          background: rgba(37, 99, 235, 0.08);
+        }
+        .bs-dual-cc-item.selected {
+          background: rgba(37, 99, 235, 0.14);
+          font-weight: 700;
         }
         .bs-dual-phone .bs-dual-fl input { padding-left: 14px; }
         .bs-dual-phone .bs-dual-fl label { left: 14px; }
@@ -1080,24 +1153,90 @@ export default function Login({ defaultMode }) {
                 {/* Téléphone mobile avec indicatif pays & limite stricte de chiffres */}
                 <div>
                   <div className="bs-dual-phone">
-                    <div className={`bs-dual-cc ${signupFieldErrors.telephone ? "has-error" : ""}`}>
-                      <select
+                    <div className={`bs-dual-cc ${signupFieldErrors.telephone ? "has-error" : ""}`} ref={countryPickerRef}>
+                      <button
+                        type="button"
                         aria-label="Indicatif pays"
-                        value={countryCode}
-                        onChange={(e) => {
-                          const nextCode = e.target.value;
-                          const nextCountry = COUNTRIES.find((c) => c.code === nextCode) || COUNTRIES[0];
-                          setCountryCode(nextCode);
-                          setNationalPhone((prev) => prev.replace(/[^0-9]/g, "").slice(0, nextCountry.maxDigits || 12));
-                          if (signupFieldErrors.telephone) setSignupFieldErrors((p) => ({ ...p, telephone: "" }));
+                        aria-expanded={countryDropdownOpen}
+                        className={`bs-dual-cc-btn ${countryDropdownOpen ? "open" : ""}`}
+                        onClick={() => {
+                          setCountryDropdownOpen((o) => !o);
+                          setCountrySearch("");
                         }}
                       >
-                        {COUNTRIES.map((c) => (
-                          <option key={c.code} value={c.code}>
-                            {c.flag} {c.dialCode} ({c.name})
-                          </option>
-                        ))}
-                      </select>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap" }}>
+                          <span style={{ fontSize: 16 }}>{selectedSignupCountry.flag}</span>
+                          <span>{selectedSignupCountry.dialCode}</span>
+                        </span>
+                        <ChevronDown size={14} color="var(--muted)" style={{ flexShrink: 0 }} />
+                      </button>
+
+                      {countryDropdownOpen && (
+                        <div className="bs-dual-cc-dropdown">
+                          <div className="bs-dual-cc-search">
+                            <Search size={14} style={{ position: "absolute", left: 18, color: "var(--muted)", pointerEvents: "none" }} />
+                            <input
+                              type="text"
+                              autoFocus
+                              placeholder="Pays ou code (+269, Sénégal...)"
+                              value={countrySearch}
+                              onChange={(e) => setCountrySearch(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Escape") setCountryDropdownOpen(false);
+                              }}
+                            />
+                            {countrySearch && (
+                              <button
+                                type="button"
+                                onClick={() => setCountrySearch("")}
+                                aria-label="Effacer"
+                                style={{
+                                  position: "absolute",
+                                  right: 14,
+                                  background: "none",
+                                  border: 0,
+                                  padding: 2,
+                                  cursor: "pointer",
+                                  color: "var(--muted)",
+                                  display: "flex"
+                                }}
+                              >
+                                <X size={14} />
+                              </button>
+                            )}
+                          </div>
+                          <div className="bs-dual-cc-list">
+                            {filteredSignupCountries.length === 0 ? (
+                              <div style={{ padding: 12, fontSize: 13, color: "var(--muted)", textAlign: "center" }}>
+                                Aucun pays trouvé
+                              </div>
+                            ) : (
+                              filteredSignupCountries.map((c) => (
+                                <button
+                                  key={c.code}
+                                  type="button"
+                                  className={`bs-dual-cc-item ${c.code === countryCode ? "selected" : ""}`}
+                                  onClick={() => {
+                                    setCountryCode(c.code);
+                                    setNationalPhone((prev) => prev.replace(/[^0-9]/g, "").slice(0, c.maxDigits || 12));
+                                    setCountryDropdownOpen(false);
+                                    setCountrySearch("");
+                                    if (signupFieldErrors.telephone) setSignupFieldErrors((p) => ({ ...p, telephone: "" }));
+                                  }}
+                                >
+                                  <span style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                                    <span style={{ fontSize: 16, flexShrink: 0 }}>{c.flag}</span>
+                                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</span>
+                                  </span>
+                                  <span style={{ fontSize: 12, color: "var(--muted)", fontWeight: 700, flexShrink: 0 }}>
+                                    {c.dialCode} · {c.maxDigits}ch.
+                                  </span>
+                                </button>
+                              ))
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                     <div className={`bs-dual-fl ${signupFieldErrors.telephone ? "has-error" : ""}`}>
                       <input

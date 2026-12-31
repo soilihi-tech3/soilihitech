@@ -137,3 +137,32 @@ export function parsePhoneInput(input, defaultDial = "+269") {
   const numOnly = cleaned.replace(/^0+/, "");
   return `${defaultDial}${numOnly}`;
 }
+
+function normalizeCountrySearch(str) {
+  return String(str || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+/**
+ * Filtre les pays par nom (avec ou sans accents), indicatif (+269 ou 269) ou code ISO (KM, SN...).
+ */
+export function filterCountries(query) {
+  const q = normalizeCountrySearch(query);
+  if (!q) return COUNTRIES;
+  const qDigits = q.replace(/[^0-9]/g, "");
+  return COUNTRIES.filter((c) => {
+    const normName = normalizeCountrySearch(c.name);
+    const normCode = normalizeCountrySearch(c.code);
+    const dialNoPlus = c.dialCode.replace("+", "");
+    if (normName.includes(q) || normCode.includes(q) || c.dialCode.includes(q)) {
+      return true;
+    }
+    if (qDigits && dialNoPlus.includes(qDigits)) {
+      return true;
+    }
+    return false;
+  });
+}
