@@ -1,6 +1,7 @@
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const { Op } = require("sequelize");
+const { normalizeDomain } = require("../middleware/resolveBoutique");
 const { Boutique, User, Order } = require("../models");
 const { authenticate, requireRole } = require("../middleware/auth");
 
@@ -260,9 +261,10 @@ router.post("/boutiques", async (req, res, next) => {
     const existant = await Boutique.findOne({ where: { slug } });
     if (existant) return res.status(409).json({ message: "Ce slug de boutique est déjà utilisé." });
 
-    const formattedDomain = customDomain ? customDomain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '') : null;
+    const formattedDomain = normalizeDomain(customDomain);
     if (formattedDomain) {
-      const existantDomain = await Boutique.findOne({ where: { customDomain: formattedDomain } });
+      const allWithDomain = await Boutique.findAll({ where: { customDomain: { [Op.ne]: null } } });
+      const existantDomain = allWithDomain.find((b) => normalizeDomain(b.customDomain) === formattedDomain);
       if (existantDomain) return res.status(409).json({ message: "Ce domaine personnalisé est déjà utilisé par une autre boutique." });
     }
 
@@ -415,9 +417,10 @@ router.put("/boutiques/:id", async (req, res, next) => {
     }
 
     if (customDomain !== undefined) {
-      const formattedDomain = customDomain ? customDomain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '') : null;
-      if (formattedDomain && formattedDomain !== boutique.customDomain) {
-        const existantDomain = await Boutique.findOne({ where: { customDomain: formattedDomain, id: { [Op.ne]: boutique.id } } });
+      const formattedDomain = normalizeDomain(customDomain);
+      if (formattedDomain && formattedDomain !== normalizeDomain(boutique.customDomain)) {
+        const allOther = await Boutique.findAll({ where: { customDomain: { [Op.ne]: null }, id: { [Op.ne]: boutique.id } } });
+        const existantDomain = allOther.find((b) => normalizeDomain(b.customDomain) === formattedDomain);
         if (existantDomain) return res.status(409).json({ message: "Ce domaine personnalisé est déjà utilisé par une autre boutique." });
       }
       boutique.customDomain = formattedDomain || null;

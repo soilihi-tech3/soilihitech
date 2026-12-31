@@ -2295,9 +2295,11 @@ router.put("/boutique", requireRole("admin"), async (req, res, next) => {
 
     let targetCustomDomain = boutique.customDomain;
     if (customDomain !== undefined) {
-      const formattedDomain = customDomain ? customDomain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '') : null;
-      if (formattedDomain && formattedDomain !== boutique.customDomain) {
-        const existant = await Boutique.findOne({ where: { customDomain: formattedDomain, id: { [Op.ne]: boutique.id } } });
+      const { normalizeDomain } = require("../middleware/resolveBoutique");
+      const formattedDomain = normalizeDomain(customDomain);
+      if (formattedDomain && formattedDomain !== normalizeDomain(boutique.customDomain)) {
+        const allOther = await Boutique.findAll({ where: { customDomain: { [Op.ne]: null }, id: { [Op.ne]: boutique.id } } });
+        const existant = allOther.find((b) => normalizeDomain(b.customDomain) === formattedDomain);
         if (existant) {
           return res.status(409).json({ message: "Ce nom de domaine personnalisé est déjà utilisé par une autre boutique." });
         }

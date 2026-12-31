@@ -220,7 +220,7 @@ export function AuthProvider({ children }) {
     clearSwrCache();
     localStorage.setItem("token", res.data.token);
     const u = res.data.user;
-    if (u?.boutiqueId) {
+    if (u?.boutiqueId && (u.role === "admin" || u.role === "employe")) {
       localStorage.setItem("active_admin_boutique_id", String(u.boutiqueId));
       setActiveBoutiqueId(Number(u.boutiqueId));
     } else {
@@ -243,7 +243,7 @@ export function AuthProvider({ children }) {
     clearSwrCache();
     localStorage.setItem("token", res.data.token);
     const u = res.data.user;
-    if (u?.boutiqueId) {
+    if (u?.boutiqueId && (u.role === "admin" || u.role === "employe")) {
       localStorage.setItem("active_admin_boutique_id", String(u.boutiqueId));
       setActiveBoutiqueId(Number(u.boutiqueId));
     } else {

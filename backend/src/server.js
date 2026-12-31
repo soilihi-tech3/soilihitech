@@ -184,6 +184,9 @@ app.get(["/manifest.json", "/api/manifest.json"], async (req, res) => {
     if (!boutique && req.query.boutiqueId) {
       boutique = await Boutique.findByPk(req.query.boutiqueId);
     }
+    if (!boutique && req.boutique) {
+      boutique = req.boutique;
+    }
     if (!boutique) {
       boutique = await Boutique.findOne({ order: [["createdAt", "ASC"]] });
     }
