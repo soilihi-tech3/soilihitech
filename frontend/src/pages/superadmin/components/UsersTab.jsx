@@ -33,8 +33,13 @@ export default function UsersTab({
     else if (roleFilter === "locked") matchRole = u.statut === "suspendu";
 
     let matchBoutique = true;
-    if (boutiqueFilter === "none") matchBoutique = !u.boutiqueId;
-    else if (boutiqueFilter !== "all") matchBoutique = String(u.boutiqueId) === String(boutiqueFilter);
+    if (boutiqueFilter === "none") {
+      matchBoutique = !u.boutiqueId;
+    } else if (boutiqueFilter !== "all") {
+      const targetId = Number(boutiqueFilter);
+      const managedIds = getManagedBoutiquesList(u).map((b) => Number(b.id));
+      matchBoutique = String(u.boutiqueId) === String(boutiqueFilter) || managedIds.includes(targetId);
+    }
 
     return matchSearch && matchRole && matchBoutique;
   });
@@ -77,14 +82,70 @@ export default function UsersTab({
           <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>Clients e-commerce</div>
         </div>
 
-        <div style={{ background: "#fff", padding: "16px 20px", borderRadius: 14, border: "1px solid var(--border)" }}>
+        <div
+          onClick={() => {
+            setRoleFilter(roleFilter === "locked" ? "all" : "locked");
+            setBoutiqueFilter("all");
+          }}
+          title="Cliquez pour afficher uniquement les comptes suspendus ou bloqués"
+          style={{
+            background: roleFilter === "locked" ? "#FEF2F2" : "#fff",
+            padding: "16px 20px",
+            borderRadius: 14,
+            border: roleFilter === "locked" ? "2px solid #EF4444" : "1px solid var(--border)",
+            cursor: "pointer",
+            transition: "all 0.15s ease"
+          }}
+        >
           <div style={{ fontSize: 12, color: "var(--muted)", fontWeight: 600 }}>Comptes Suspendus / Bloqués</div>
           <div style={{ fontSize: 24, fontWeight: 800, color: "#B4483A", marginTop: 4 }}>{totalSuspendus}</div>
-          <div style={{ fontSize: 11, color: "#B4483A", marginTop: 2 }}>
-            {totalBloquesMdp > 0 ? `dont ${totalBloquesMdp} bloqué(s) (5 tentatives MDP)` : "Accès restreint"}
+          <div style={{ fontSize: 11, color: "#B4483A", marginTop: 2, fontWeight: 700 }}>
+            {totalBloquesMdp > 0 ? `dont ${totalBloquesMdp} bloqué(s) (5 min) — Cliquer pour voir` : (totalSuspendus > 0 ? "Cliquer pour afficher & réactiver" : "Aucun compte bloqué")}
           </div>
         </div>
       </div>
+
+      {totalSuspendus > 0 && (
+        <div style={{
+          background: "#FEF2F2",
+          border: "1.5px solid #FCA5A5",
+          borderRadius: 14,
+          padding: "12px 18px",
+          marginBottom: 18,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 12,
+          flexWrap: "wrap"
+        }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, color: "#991B1B", fontSize: 13.5, fontWeight: 700 }}>
+            <Lock size={16} />
+            <span>
+              {totalSuspendus} compte(s) actuellement désactivé(s) ou bloqué(s) temporairement (dont {totalBloquesMdp} après 5 tentatives).
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setRoleFilter("locked");
+              setBoutiqueFilter("all");
+              setSearch("");
+            }}
+            style={{
+              background: "#DC2626",
+              color: "#fff",
+              border: "none",
+              borderRadius: 9,
+              padding: "7px 14px",
+              fontSize: 12.5,
+              fontWeight: 800,
+              cursor: "pointer"
+            }}
+          >
+            Voir &amp; Réactiver ({totalSuspendus})
+          </button>
+        </div>
+      )}
 
       {/* ── FILTERS BAR & TABLE CONTAINER ── */}
       <div style={{ background: "#fff", borderRadius: 16, padding: 24, border: "1px solid var(--border)", boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}>
@@ -174,6 +235,8 @@ export default function UsersTab({
                 filteredUsers.map((u) => {
                   const isSuspended = u.statut === "suspendu";
                   const isLockedMdp = isSuspended && (u.lockReason === "5_tentatives_mdp" || Number(u.failedLoginAttempts) >= 5);
+                  const lockRemMs = isLockedMdp && u.lockedAt ? Math.max(0, 5 * 60 * 1000 - (Date.now() - new Date(u.lockedAt).getTime())) : 0;
+                  const lockRemMin = lockRemMs > 0 ? Math.max(1, Math.ceil(lockRemMs / 60000)) : 0;
                   const managedList = getManagedBoutiquesList(u);
                   return (
                     <tr key={u.id} style={{ background: isSuspended ? "#FFF5F5" : "#FAFCFA", borderRadius: 12 }}>
@@ -277,7 +340,7 @@ export default function UsersTab({
                               padding: "3px 8px", borderRadius: 6, fontSize: 10.5, fontWeight: 800,
                               background: "#FEE2E2", color: "#991B1B", border: "1px solid #FCA5A5"
                             }}>
-                              <Lock size={11} /> Bloqué (5 essais MDP)
+                              <Lock size={11} /> {lockRemMin > 0 ? `Bloqué temp. (${lockRemMin} min rest.)` : "Bloqué (5 essais MDP)"}
                             </span>
                           )}
                         </div>

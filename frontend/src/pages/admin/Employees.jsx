@@ -295,6 +295,8 @@ export default function AdminEmployees() {
                 const isActif = u.statut === "actif";
                 const isAdmin = u.role === "admin";
                 const isLockedMdp = !isActif && (u.lockReason === "5_tentatives_mdp" || Number(u.failedLoginAttempts) >= 5);
+                const lockRemMs = isLockedMdp && u.lockedAt ? Math.max(0, 5 * 60 * 1000 - (Date.now() - new Date(u.lockedAt).getTime())) : 0;
+                const lockRemMin = lockRemMs > 0 ? Math.max(1, Math.ceil(lockRemMs / 60000)) : 0;
                 const perms = Array.isArray(u.permissions) ? u.permissions : [];
                 const uBoutiqueNom = u.Boutique?.nom || myBoutiques.find(b => Number(b.id) === Number(u.boutiqueId))?.nom || boutique?.nom;
 
@@ -387,7 +389,7 @@ export default function AdminEmployees() {
                             padding: "3px 8px", borderRadius: 6, fontSize: 10.5, fontWeight: 800,
                             background: "#FEE2E2", color: "#991B1B", border: "1px solid #FCA5A5"
                           }}>
-                            <Lock size={11} /> Bloqué (5 essais MDP)
+                            <Lock size={11} /> {lockRemMin > 0 ? `Bloqué temp. (${lockRemMin} min rest.)` : "Bloqué (5 essais MDP)"}
                           </span>
                         )}
                       </div>

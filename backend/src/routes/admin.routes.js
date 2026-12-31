@@ -1833,6 +1833,8 @@ router.get("/employees", requireRole("admin"), async (req, res, next) => {
       include: [{ model: Boutique, attributes: ["id", "nom", "slug", "devise", "devisesDisponibles"] }],
       order: [["createdAt", "DESC"]]
     });
+    const { unlockExpiredTempLockIfNeeded } = require("../utils/accountLock");
+    await Promise.all(users.map((u) => unlockExpiredTempLockIfNeeded(u).catch(() => false)));
     res.json(users);
   } catch (err) { next(err); }
 });

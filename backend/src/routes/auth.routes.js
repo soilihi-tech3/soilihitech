@@ -10,8 +10,15 @@ const { sendOtpEmail } = require("../services/email.service");
 
 const rateLimit = require("express-rate-limit");
 const crypto = require("crypto");
-const { envoyerOTP, envoyerResetMotDePasse } = require("../services/emailService");
+const { envoyerOTP, envoyerResetMotDePasse, envoyerAlerteTentativeConnexion } = require("../services/emailService");
 const { getCache, setCache, delCache } = require("../config/cache");
+const {
+  getLockRemainingMs,
+  unlockExpiredTempLockIfNeeded,
+  buildBlockedMessage,
+  parseDeviceLabel,
+  TEMP_LOCK_REASON
+} = require("../utils/accountLock");
 
 
 function publicUser(user) {
@@ -358,8 +365,12 @@ router.post("/forgot-password", async (req, res, next) => {
     }
 
     if (user.statut === "suspendu") {
+      await unlockExpiredTempLockIfNeeded(user).catch(() => {});
+    }
+    if (user.statut === "suspendu" && user.lockReason !== TEMP_LOCK_REASON) {
+      const remMs = getLockRemainingMs(user);
       return res.status(403).json({
-        message: "Votre compte a été désactivé. Veuillez contacter le Super Administrateur pour le réactiver."
+        message: buildBlockedMessage(user, remMs)
       });
     }
 
@@ -422,11 +433,15 @@ router.post("/reset-password", async (req, res, next) => {
       return res.status(404).json({ message: "Utilisateur introuvable." });
     }
 
+    const wasTempLocked = user.statut === "suspendu" && user.lockReason === TEMP_LOCK_REASON;
     user.motDePasseHash = await bcrypt.hash(cleanPass, 10);
     user.mustChangePassword = false;
     user.failedLoginAttempts = 0;
     user.lockedAt = null;
     user.lockReason = null;
+    if (wasTempLocked) {
+      user.statut = "actif";
+    }
     await user.save();
 
     // Suppression du token après utilisation unique
@@ -450,39 +465,53 @@ router.post("/login", async (req, res, next) => {
     }
 
     const { Op, Sequelize } = require("sequelize");
+    const isEmailInput = inputVal.includes("@");
     const cleanDigits = inputVal.replace(/[^0-9]/g, "");
 
-    const phoneOr = [{ telephone: inputVal }];
-    if (cleanDigits) {
-      phoneOr.push({ telephone: { [Op.like]: `%${cleanDigits}` } });
-      if (cleanDigits.length >= 7) {
-        phoneOr.push({ telephone: { [Op.like]: `%${cleanDigits.slice(-7)}` } });
+    let whereQuery;
+    if (isEmailInput) {
+      whereQuery = { email: inputVal.toLowerCase() };
+    } else {
+      const phoneOr = [{ telephone: inputVal }];
+      if (cleanDigits.length >= 6) {
+        phoneOr.push({ telephone: { [Op.like]: `%${cleanDigits}` } });
+        if (cleanDigits.length >= 7) {
+          phoneOr.push({ telephone: { [Op.like]: `%${cleanDigits.slice(-7)}` } });
+        }
+        phoneOr.push(Sequelize.where(
+          Sequelize.fn("REPLACE", Sequelize.fn("REPLACE", Sequelize.col("telephone"), " ", ""), "+", ""),
+          cleanDigits
+        ));
       }
-      phoneOr.push(Sequelize.where(
-        Sequelize.fn("REPLACE", Sequelize.fn("REPLACE", Sequelize.col("telephone"), " ", ""), "+", ""),
-        cleanDigits
-      ));
+      whereQuery = { [Op.or]: phoneOr };
     }
 
-    const user = await User.findOne({
-      where: {
-        [Op.or]: [
-          ...phoneOr,
-          { email: inputVal.toLowerCase() }
-        ]
-      }
-    });
+    const candidates = await User.findAll({ where: whereQuery, order: [["id", "ASC"]] });
+    let user = null;
+    if (candidates.length === 1) {
+      user = candidates[0];
+    } else if (candidates.length > 1) {
+      const reqBoutiqueId = req.boutique?.id ? Number(req.boutique.id) : null;
+      user = (reqBoutiqueId && candidates.find((c) => Number(c.boutiqueId) === reqBoutiqueId))
+        || candidates.find((c) => c.role === "super_admin")
+        || candidates[0];
+    }
 
     if (!user) return res.status(401).json({ message: "Identifiants ou mot de passe incorrects." });
 
-    // Si le compte est déjà suspendu / désactivé
+    // Si le compte était bloqué temporairement pour 5 min et que les 5 min sont écoulées → débloquer automatiquement
+    if (user.statut === "suspendu") {
+      await unlockExpiredTempLockIfNeeded(user);
+    }
+
+    // Si le compte est toujours suspendu / désactivé
     if (user.statut === "suspendu" || user.isActive === false) {
-      const reasonMsg = user.lockReason === "5_tentatives_mdp"
-        ? "Votre compte a été automatiquement désactivé après 5 tentatives de mot de passe incorrectes. Veuillez contacter le Super Administrateur pour réactiver votre compte."
-        : "Votre compte a été désactivé. Veuillez contacter le Super Administrateur pour le réactiver.";
+      const remainingMs = getLockRemainingMs(user);
+      const isTemp = user.lockReason === TEMP_LOCK_REASON;
       return res.status(403).json({
-        message: reasonMsg,
-        lockedByAttempts: user.lockReason === "5_tentatives_mdp",
+        message: buildBlockedMessage(user, remainingMs),
+        lockedByAttempts: isTemp,
+        remainingSeconds: remainingMs > 0 ? Math.ceil(remainingMs / 1000) : 0,
         role: user.role
       });
     }
@@ -494,10 +523,27 @@ router.post("/login", async (req, res, next) => {
         const attempts = Number(user.failedLoginAttempts || 0) + 1;
         user.failedLoginAttempts = attempts;
 
+        // 4ème tentative : envoyer immédiatement un e-mail d'alerte sécurité avec détails de l'appareil
+        if (attempts === 4 && user.email && String(user.email).includes("@") && !String(user.email).endsWith(".local")) {
+          const reqOrigin = req.headers.origin && !req.headers.origin.includes("localhost")
+            ? req.headers.origin.replace(/\/+$/, "")
+            : (req.boutique?.customDomain ? `https://${req.boutique.customDomain}` : "");
+          const rawIp = (req.headers["x-forwarded-for"] || req.ip || "").split(",")[0].trim() || "Inconnue";
+          const appareil = parseDeviceLabel(req.headers["user-agent"] || "");
+          envoyerAlerteTentativeConnexion(user.email, user.nom, {
+            boutiqueNom: req.boutique?.nom || "ECONOME STORE",
+            boutiqueUrl: reqOrigin,
+            ip: rawIp,
+            appareil,
+            dateHeure: new Date().toLocaleString("fr-FR"),
+            attempts: 4
+          }).catch((err) => console.error("⚠️ Erreur email alerte 4e tentative:", err.message));
+        }
+
         if (attempts >= 5) {
           user.statut = "suspendu";
           user.lockedAt = new Date();
-          user.lockReason = "5_tentatives_mdp";
+          user.lockReason = TEMP_LOCK_REASON;
           await user.save();
 
           try {
@@ -510,21 +556,23 @@ router.post("/login", async (req, res, next) => {
             });
           } catch (e) {}
 
-          const contactWho = user.role === "admin"
-            ? "le Super Administrateur de la plateforme"
-            : "l'Administrateur de votre boutique";
-
+          const remainingMs = getLockRemainingMs(user);
           return res.status(403).json({
-            message: `Votre compte a été automatiquement désactivé après 5 tentatives de mot de passe incorrectes. Veuillez contacter ${contactWho} pour réactiver votre compte.`,
+            message: buildBlockedMessage(user, remainingMs),
             lockedByAttempts: true,
-            attemptsRemaining: 0
+            remainingSeconds: Math.ceil(remainingMs / 1000),
+            attemptsRemaining: 0,
+            role: user.role
           });
         }
 
         await user.save();
         const remaining = 5 - attempts;
+        const alertNote = attempts === 4 && user.email
+          ? " Un e-mail d'alerte de sécurité vient de vous être envoyé."
+          : "";
         return res.status(401).json({
-          message: `Mot de passe incorrect. Attention : il vous reste ${remaining} tentative(s) sur 5 avant la désactivation automatique de votre compte.`,
+          message: `Mot de passe incorrect.${alertNote} Attention : il vous reste ${remaining} tentative(s) sur 5 avant la désactivation temporaire de votre compte (5 min).`,
           attemptsRemaining: remaining
         });
       }

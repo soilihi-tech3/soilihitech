@@ -2,6 +2,7 @@ const express = require("express");
 const bcrypt = require("bcryptjs");
 const { Op } = require("sequelize");
 const { normalizeDomain } = require("../middleware/resolveBoutique");
+const { unlockExpiredTempLockIfNeeded } = require("../utils/accountLock");
 const { Boutique, User, Order } = require("../models");
 const { authenticate, requireRole } = require("../middleware/auth");
 
@@ -40,6 +41,7 @@ router.get("/users", async (req, res, next) => {
       include: [{ model: Boutique, attributes: ["id", "nom", "slug"] }],
       order: [["createdAt", "DESC"]]
     });
+    await Promise.all(users.map((u) => unlockExpiredTempLockIfNeeded(u).catch(() => false)));
     res.json(users.map(u => {
       const plain = u.toJSON();
       if (plain.Boutique) {

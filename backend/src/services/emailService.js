@@ -685,6 +685,86 @@ async function envoyerCampagneEmail({
   });
 }
 
+/**
+ * E-mail d'alerte de sécurité envoyé dès la 4ème tentative de mot de passe incorrecte
+ */
+async function envoyerAlerteTentativeConnexion(to, nom = "Utilisateur", details = {}) {
+  if (!to || !String(to).includes("@") || String(to).endsWith(".local")) return false;
+  const {
+    boutiqueNom = "ECONOME STORE",
+    boutiqueUrl = "",
+    ip = "Inconnue",
+    appareil = "Appareil inconnu",
+    dateHeure = new Date().toLocaleString("fr-FR"),
+    attempts = 4
+  } = details;
+
+  const baseUrl = getPublicFrontendUrl(boutiqueUrl);
+  const escapeHtml = (str) =>
+    String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
+  const safeNom = escapeHtml(nom || "Utilisateur");
+  const safeBoutique = escapeHtml(boutiqueNom);
+  const safeAppareil = escapeHtml(appareil);
+  const safeIp = escapeHtml(ip);
+  const safeDate = escapeHtml(dateHeure);
+  const loginResetUrl = `${baseUrl}/connexion`;
+
+  const html = `
+    <div style="margin:0;padding:24px 12px;background:#FEF2F2;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0F172A;">
+      <div style="max-width:580px;margin:0 auto;background:#FFFFFF;border-radius:16px;overflow:hidden;border:1px solid #FECACA;box-shadow:0 12px 30px rgba(185,28,28,0.08);">
+        <div style="background:linear-gradient(135deg,#991B1B 0%,#DC2626 100%);padding:24px;text-align:center;color:#FFFFFF;">
+          <div style="display:inline-block;background:rgba(255,255,255,0.2);padding:4px 12px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:8px;">
+            ALERTE DE SÉCURITÉ
+          </div>
+          <h1 style="margin:0;font-size:21px;font-weight:800;color:#FFFFFF;">Tentative de connexion suspecte</h1>
+          <p style="margin:6px 0 0;font-size:13px;color:#FEE2E2;">${safeBoutique}</p>
+        </div>
+
+        <div style="padding:24px 26px;">
+          <p style="margin:0 0 14px;font-size:15px;">Bonjour <strong>${safeNom}</strong>,</p>
+          <p style="margin:0 0 16px;font-size:14.5px;line-height:1.65;color:#334155;">
+            Un appareil a tenté de se connecter à votre compte avec un mot de passe incorrect (<strong>${Number(attempts)}ème tentative</strong>).
+          </p>
+
+          <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;padding:14px 16px;margin-bottom:18px;font-size:13.5px;line-height:1.7;">
+            <div><strong>Appareil détecté :</strong> ${safeAppareil}</div>
+            <div><strong>Adresse IP :</strong> ${safeIp}</div>
+            <div><strong>Date &amp; Heure :</strong> ${safeDate}</div>
+            <div><strong>Boutique :</strong> ${safeBoutique}</div>
+          </div>
+
+          <div style="background:#FFFBEB;border-left:4px solid #F59E0B;border-radius:8px;padding:14px 16px;margin-bottom:20px;font-size:13.5px;line-height:1.65;color:#78350F;">
+            <p style="margin:0 0 8px;"><strong>• Si ce n'est pas vous :</strong> changez immédiatement votre mot de passe en cliquant sur « Mot de passe oublié » pour protéger votre compte.</p>
+            <p style="margin:0;"><strong>• Si c'est bien vous :</strong> il ne vous reste plus qu'<strong>1 tentative</strong>. Au prochain échec (5ème tentative), votre compte sera <strong>désactivé temporairement pendant 5 minutes</strong>.</p>
+          </div>
+
+          <div style="text-align:center;margin:22px 0 8px;">
+            <a href="${escapeHtml(loginResetUrl)}" style="display:inline-block;background:#DC2626;color:#FFFFFF;text-decoration:none;font-weight:800;font-size:14px;padding:12px 26px;border-radius:10px;">
+              Sécuriser / Réinitialiser mon mot de passe
+            </a>
+          </div>
+        </div>
+
+        <div style="background:#F8FAFC;border-top:1px solid #E2E8F0;padding:14px 20px;text-align:center;font-size:12px;color:#64748B;">
+          Notification automatique de sécurité — ${safeBoutique}
+        </div>
+      </div>
+    </div>
+  `;
+
+  return await sendEmailCore({
+    to,
+    subject: `Alerte sécurité : tentative de connexion sur votre compte (${boutiqueNom})`,
+    html,
+    type: "security_alert_login"
+  });
+}
+
 module.exports = {
   envoyerOTP,
   envoyerConfirmationCommande,
@@ -694,6 +774,7 @@ module.exports = {
   envoyerEmailNouveauMotDePasse,
   envoyerEmailCreationCompte,
   envoyerCampagneEmail,
+  envoyerAlerteTentativeConnexion,
   sendReloadlyLowBalanceAlert,
   sendEmailCore,
   // Alias de rétrocompatibilité

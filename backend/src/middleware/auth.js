@@ -1,5 +1,6 @@
 const { verifyToken } = require("../utils/jwt");
 const { User, Boutique } = require("../models");
+const { unlockExpiredTempLockIfNeeded } = require("../utils/accountLock");
 
 /** Vérifie le token JWT et attache req.user */
 async function authenticate(req, res, next) {
@@ -10,6 +11,9 @@ async function authenticate(req, res, next) {
 
     const payload = verifyToken(token);
     const user = await User.findByPk(payload.id);
+    if (user && user.statut === "suspendu") {
+      await unlockExpiredTempLockIfNeeded(user).catch(() => {});
+    }
     if (!user || user.statut === "suspendu") {
       return res.status(401).json({ message: "Compte invalide ou suspendu." });
     }
